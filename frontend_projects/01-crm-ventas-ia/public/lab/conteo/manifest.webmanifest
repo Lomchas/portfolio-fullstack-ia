@@ -1,0 +1,22 @@
+{
+  "name": "Conteo · Daniel Losada",
+  "short_name": "Conteo",
+  "id": "./index.html",
+  "scope": "./",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "theme_color": "#3932b4",
+  "background_color": "#f4f5f8",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}
