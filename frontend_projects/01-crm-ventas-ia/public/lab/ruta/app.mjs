@@ -1,6 +1,18 @@
-import { explorer } from "../api.mjs";
-const stops = [
-  ["Base", 6.245, -75.59],
+import {
+  $,
+  card,
+  esc,
+  csv,
+  table,
+  run,
+  message,
+  shell,
+  download,
+} from "../shared.mjs";
+import { solveRoute } from "./engine.mjs";
+import { readFile } from "../csv.mjs";
+const sample = [
+  ["Base", 6.25, -75.622],
   ["Sur", 6.168, -75.603],
   ["Estadio", 6.257, -75.59],
   ["Manila", 6.214, -75.57],
@@ -38,20 +50,210 @@ function map(stops, path) {
     "</svg>"
   );
 }
-explorer({
-  id: "ruta",
-  desc: "Calcula el orden óptimo para visitar hasta 12 paradas. Distancias geodésicas, sin tráfico ni red vial.",
-  sample: { stops, roundTrip: true },
-  render: (body, r) => ({
-    metrics: [
-      ["Orden inicial", r.initialKm + " km"],
-      ["Ruta óptima", r.optimalKm + " km"],
-      ["Diferencia", r.savedKm + " km"],
-    ],
-    columns: ["Desde", "Hacia", "km"],
-    rows: r.legs.map((l) => [l.from, l.to, l.km]),
-    extra:
-      map(body.stops, r.path) +
-      "<p>Esquema sin escala. Verde indica el orden óptimo y gris el original. El punto 0 es la base.</p>",
-  }),
+shell(
+  "Despacho",
+  "Organiza la jornada desde la bodega. Usa coordenadas o una tabla de distancias reales y calcula las horas de visita antes de salir.",
+);
+$("#app").innerHTML =
+  `<div class="metrics"></div><div class="grid route"><section class="panel"><div class="bar"><h2>Manifiesto</h2><button class="secondary" id="sample">Ejemplo</button></div>
+<details><summary>Cargar paradas y distancias</summary><p>La primera fila de datos es la base. Usa punto decimal y hasta 12 destinos. La matriz opcional indica los km desde cada fila hacia cada columna en el mismo orden.</p><div class="bar"><button id="template" class="secondary">Paradas CSV</button><button id="square" class="secondary">Matriz CSV</button></div><label>Paradas<input type="file" accept=".csv" id="list"></label><label>Matriz vial<input type="file" accept=".csv" id="matrix"></label><button id="removeMatrix" class="secondary">Volver a línea recta</button></details>
+<form><div class="tall" id="places"></div><button id="add" class="secondary" type="button">＋ Añadir parada</button>
+<label><input type="checkbox" checked id="loop"> Regresar a la base</label>
+<div class="row"><label>Salida<input type="time" id="time" value="08:00" required></label><label>Velocidad km/h<input type="number" id="speed" min="1" max="150" value="24" required></label><label>Min/visita<input type="number" id="wait" min="0" max="360" value="12" required></label></div>
+<button>Planificar recorrido →</button></form></section>
+<section class="panel" id="trip"></section></div>`;
+const form = $("form");
+let matrixKm;
+function points() {
+  return [...$("#places").children].map((el) => ({
+    name: el.querySelector("[name=name]").value.trim(),
+    lat: el.querySelector("[name=lat]").valueAsNumber,
+    lon: el.querySelector("[name=lon]").valueAsNumber,
+  }));
+}
+function inputs(stops) {
+  $("#places").innerHTML = stops
+    .map(
+      (s, i) =>
+        '<div class="point"><input required aria-label="Lugar ' +
+        i +
+        '" maxlength="48" placeholder="Nombre" name="name" value="' +
+        esc(s.name) +
+        '">' +
+        ["lat", "lon"]
+          .map(
+            (k) =>
+              '<input required type="number" name="' +
+              k +
+              '" step="any" aria-label="' +
+              k +
+              " " +
+              i +
+              '" placeholder="' +
+              k +
+              '" value="' +
+              (Number.isFinite(s[k]) ? s[k] : "") +
+              '">',
+          )
+          .join("") +
+        (i
+          ? '<button type="button" data-index="' +
+            i +
+            '" aria-label="Eliminar parada ' +
+            i +
+            '" class="danger">×</button>'
+          : "<b>Base</b>") +
+        "</div>",
+    )
+    .join("");
+  $("#add").disabled = stops.length >= 13;
+}
+function invalidate(drop = false) {
+  if (drop) {
+    matrixKm = undefined;
+    $("#matrix").value = "";
+  }
+  $(".metrics").innerHTML = "";
+  $("#trip").textContent =
+    "Planifica para actualizar las horas de llegada y el recorrido." +
+    (drop ? " Al editar puntos se retira la matriz anterior." : "");
+}
+form.oninput = (e) => invalidate(!!e.target.closest(".point"));
+$("#places").onclick = (e) => {
+  if (e.target.dataset.index) {
+    const list = points();
+    list.splice(+e.target.dataset.index, 1);
+    inputs(list);
+    invalidate(true);
+  }
+};
+$("#add").onclick = () => {
+  inputs([...points(), { name: "" }]);
+  invalidate(true);
+  $("#places .point:last-child input").focus();
+};
+$("#template").onclick = () =>
+  csv("paradas", [
+    ["nombre", "lat", "lon"],
+    ...sample.map((s) => [s.name, s.lat, s.lon]),
+  ]);
+$("#square").onclick = run(() => {
+  const a = points();
+  solveRoute({ stops: a });
+  csv("distancias-km", [
+    ["origen", ...a.map((p) => p.name)],
+    ...a.map((p, i) => [p.name, ...a.map((_, j) => (i === j ? 0 : ""))]),
+  ]);
 });
+$("#list").onchange = run(async (e) => {
+  const { headers, rows } = await readFile(e.target.files[0], 13);
+  if (headers.join(";") !== "nombre;lat;lon")
+    throw Error("Usa la plantilla de paradas.");
+  const all = rows.map(([name, lat, lon]) => ({
+    name,
+    lat: lat ? +lat : NaN,
+    lon: lon ? +lon : NaN,
+  }));
+  solveRoute({ stops: all });
+  inputs(all);
+  invalidate(true);
+  form.requestSubmit();
+});
+$("#matrix").onchange = run(async (e) => {
+  matrixKm = undefined;
+  invalidate();
+  const { headers, rows } = await readFile(e.target.files[0], 13);
+  const a = points();
+  if (
+    headers[0] !== "origen" ||
+    a.some((p, i) => p.name !== headers[i + 1] || p.name !== rows[i]?.[0])
+  )
+    throw Error("Los nombres y su orden deben coincidir con el manifiesto.");
+  const data = rows.map((r) => r.slice(1).map((x) => (x ? Number(x) : NaN)));
+  solveRoute({ stops: a, matrixKm: data });
+  matrixKm = data;
+  form.requestSubmit();
+});
+$("#removeMatrix").onclick = () => {
+  invalidate(true);
+  form.requestSubmit();
+};
+function clock(t) {
+  return (
+    String(Math.floor(t / 60) % 24).padStart(2, "0") +
+    ":" +
+    String(t % 60).padStart(2, "0") +
+    (t >= 1440 ? " (+" + Math.floor(t / 1440) + " d)" : "")
+  );
+}
+form.onsubmit = run(() => {
+  invalidate();
+  const body = { stops: points(), roundTrip: $("#loop").checked, matrixKm };
+  const r = solveRoute(body);
+  const [h, m] = $("#time").value.split(":").map(Number);
+  let t = h * 60 + m;
+  const rows = r.legs.map((l, i) => {
+    t += Math.ceil((l.km * 60) / +$("#speed").value);
+    const at = t,
+      p = body.stops[r.path[i + 1]];
+    if (r.path[i + 1] !== 0) t += +$("#wait").value;
+    return [i + 1, l.to, l.km, clock(at), clock(t), p.lat, p.lon];
+  });
+  $(".metrics").innerHTML =
+    card("Distancia del plan", r.optimalKm + " km") +
+    card("Menos que el orden inicial", r.savedKm + " km") +
+    card("Fin estimado", clock(t));
+  const cols = [
+    "#",
+    "Visita",
+    "km tramo",
+    "Llegada",
+    "Salida",
+    "Latitud",
+    "Longitud",
+  ];
+  $("#trip").innerHTML =
+    '<div class="bar"><h2>Hoja de ruta</h2><span class="badge">' +
+    (matrixKm ? "Matriz vial propia" : "Línea recta") +
+    "</span></div>" +
+    map(body.stops, r.path) +
+    "<p>Salida de " +
+    esc(body.stops[0].name) +
+    " a las " +
+    esc($("#time").value) +
+    ". Esquema sin escala. La línea gris es el recorrido inicial de " +
+    r.initialKm +
+    " km. " +
+    (matrixKm
+      ? "Se usa tu matriz."
+      : "La línea recta no representa la distancia de conducción.") +
+    " Horas orientativas sin tráfico.</p>" +
+    table(
+      cols.slice(0, 5),
+      rows.map((row) => row.slice(0, 5)),
+    ) +
+    '<div class="bar"><button id="sheet">Hoja CSV</button><button id="api" class="secondary">Datos API</button><button id="print" class="secondary">Imprimir</button></div><p>Las coordenadas se calculan en este equipo. Puedes reproducir el cálculo con POST /api/v1/ruta y el JSON descargado.</p>';
+  $("#sheet").onclick = () =>
+    csv("despacho", [
+      cols,
+      [
+        0,
+        body.stops[0].name,
+        0,
+        "",
+        $("#time").value,
+        body.stops[0].lat,
+        body.stops[0].lon,
+      ],
+      ...rows,
+    ]);
+  $("#api").onclick = () =>
+    download("ruta.json", JSON.stringify(body, null, 2));
+  $("#print").onclick = () => window.print();
+});
+$("#sample").onclick = () => {
+  inputs(sample);
+  invalidate(true);
+  form.requestSubmit();
+};
+$("#sample").click();
