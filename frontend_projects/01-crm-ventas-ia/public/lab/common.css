@@ -414,3 +414,25 @@ form {
     background: white;
   }
 }
+@media (max-width: 660px) {
+  #chart {
+    min-width: 0 !important;
+  }
+  #chart > div {
+    grid-template-columns: 110px minmax(0, 1fr) !important;
+  }
+  #chart > div > small {
+    display: none;
+  }
+  #chart > div > button {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  #chart > div > div {
+    min-width: 0;
+  }
+  .hero small {
+    letter-spacing: 0.07em;
+    font-size: 10px;
+  }
+}

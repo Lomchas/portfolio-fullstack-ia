@@ -62,10 +62,7 @@ function draw() {
   $(".metrics").innerHTML =
     card("Duración", duration + " días") +
     card("Tareas críticas", ordered.filter((t) => !t.slack).length) +
-    card(
-      "Margen al plazo",
-      ($("#deadline").valueAsNumber || 0) - duration + " días",
-    );
+    card("Margen (días)", ($("#deadline").valueAsNumber || 0) - duration);
   $("#chart").innerHTML = ordered
     .map(
       (t) =>
@@ -98,7 +95,9 @@ function draw() {
         '<div class="bar" style="padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere">' +
         esc(t.name) +
         '<span class="badge">' +
-        (t.slack ? t.slack + " días de holgura" : "Crítica") +
+        (t.slack
+          ? t.slack + (t.slack === 1 ? " día de holgura" : " días de holgura")
+          : "Crítica") +
         "</span></div>",
     )
     .join("");
