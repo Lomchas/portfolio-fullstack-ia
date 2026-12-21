@@ -13,13 +13,13 @@ El último valor representa horas de aviso o días de reserva, respectivamente. 
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/guardia/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/guardia)
 
-Clasificación de incidencias por equipo y plazo. Importa la plantilla, cambia el umbral y descarga solo las acciones. Los duplicados idénticos se omiten y los contradictorios invalidan el lote. No envía mensajes.
+Clasificación de incidencias por equipo y plazo. Importa la plantilla, cambia el umbral y asigna los casos. Exporta el turno por equipo o estado. La CLI solo exporta alertas con los plazos predeterminados. Los duplicados idénticos se omiten y los contradictorios invalidan el lote. No envía mensajes.
 
 ## Abasto
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/abasto/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/abasto)
 
-Reposición por proveedor con inventario en tránsito. Ajusta la reserva y observa la cantidad a pedir por empaque. Las ventas se ordenan de la más antigua a la más reciente. La previsión es una media ponderada. No coloca órdenes.
+Reposición por proveedor con inventario en tránsito. Ajusta la reserva y observa la cantidad a pedir por empaque. Las ventas se ordenan de la más antigua a la más reciente. La previsión es una media ponderada. La interfaz web permite añadir precios, limitar el presupuesto y exportar propuestas por proveedor. La CLI calcula las cantidades sugeridas antes de aplicar un presupuesto. No coloca órdenes.
 
 <details><summary>Plan original y convenciones anteriores</summary>
 
