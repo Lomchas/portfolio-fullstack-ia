@@ -15,7 +15,12 @@ export const config = {
 export function processBatch(raw, reserve = 2) {
   if (!Number.isInteger(reserve) || reserve < 0 || reserve > 14)
     throw Error("Reserva fuera de rango");
-  const { records, duplicates } = read(raw, sample.split("\n")[0].split(";"));
+  const columns = sample.split("\n")[0].split(";");
+  if (raw.split(/\r?\n/, 1)[0].trim().endsWith(";precio"))
+    columns.push("precio");
+  const prices = new Map();
+  const { records, duplicates } = read(raw, columns);
+  const packs = new Map();
   const orders = new Map();
   const detail = records
     .map((t) => {
@@ -25,6 +30,12 @@ export function processBatch(raw, reserve = 2) {
         "plazo",
         "empaque",
       ].map((k) => int(t[k], t.sku));
+      packs.set(t.sku, pack);
+      if (t.precio !== undefined) {
+        const price = int(t.precio, t.sku);
+        if (!price) throw Error("Precio unitario inválido para " + t.sku);
+        prices.set(t.sku, price);
+      }
       const sales = t.ventas7d.split(",").map((v) => int(v, t.sku));
       if (!pack || days > 365 || sales.length !== 7)
         throw Error(
@@ -56,6 +67,8 @@ export function processBatch(raw, reserve = 2) {
       "Disponible + tránsito",
       "Pedir",
     ],
+    packs: Object.fromEntries(packs),
+    prices: Object.fromEntries(prices),
     rows: detail,
     duplicates,
     metrics: [

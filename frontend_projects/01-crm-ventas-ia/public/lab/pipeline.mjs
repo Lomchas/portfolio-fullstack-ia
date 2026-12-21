@@ -1,76 +1,62 @@
-import {
-  shell,
-  esc,
-  $,
-  card,
-  table,
-  download,
-  run,
-  message,
-} from "./shared.mjs";
-import { encode } from "./batch.mjs";
-export function mount({ config, sample, processBatch }) {
+import { shell, $, run, download, message } from "./shared.mjs";
+export function mount(
+  { config, sample, processBatch },
+  display,
+  extra = "",
+  hint = "",
+) {
   const id = document.body.dataset.id;
-  shell("Automatización / Procesamiento por lotes", config.desc);
+  shell("Automatización", config.desc);
   $("#app").innerHTML =
-    '<div class="metrics"></div><div class="grid"><section class="panel"><div class="bar"><h2>Datos de entrada</h2><button class="secondary" id="sample">Plantilla CSV</button></div><form><label>CSV simple · separador punto y coma<textarea rows="10" spellcheck="false"></textarea></label><label>Cargar archivo local<input type="file" accept=".csv"></label><label>' +
-    config.label +
-    '<input type="number" required min="' +
-    config.min +
-    '" max="' +
-    config.max +
-    '" value="' +
-    config.value +
-    '"></label><button>Procesar lote →</button></form><p>Los datos se procesan en este dispositivo. Hasta 2.000 filas sin comillas ni campos con punto y coma.</p></section><section class="panel" id="output" aria-live="polite"></section></div>';
-  const field = $("textarea");
+    `<section class="panel hide-print batch"><div class="bar"><h2 id="filename">Lote de ejemplo</h2><button class="secondary" id="sample">Plantilla CSV</button></div>
+ <form id="batch"><label>Importar archivo CSV<input type="file" accept=".csv,.txt"></label>
+ <label>${config.label}<input id="param" type="number" required min="${config.min}" max="${config.max}" value="${config.value}"></label>
+ ${extra}<button>Procesar lote</button></form><details><summary>Formato y origen de los datos</summary><p>Procesamiento local · CSV separado por punto y coma, sin comillas. Máximo 2.000 filas. ${hint}</p><label>Editar datos de entrada<textarea rows="7" spellcheck="false"></textarea></label></details></section><div class="metrics"></div><section class="panel" id="output"></section>`;
+  const field = $("textarea"),
+    upload = $("input[type=file]");
   field.value = sample;
   $("#sample").onclick = () => download(id + "-ejemplo.csv", "\uFEFF" + sample);
-  function clear() {
-    $("#output").textContent =
-      "Ejecuta el proceso para actualizar los resultados.";
+  let previous,
+    revision = 0,
+    loaded = true;
+  function invalidate() {
+    $("#output").textContent = "Procesa el lote para aplicar los cambios.";
     $(".metrics").innerHTML = "";
+    message("");
   }
-  $("form").oninput = clear;
-  $("input[type=file]").onchange = run(async (e) => {
-    const file = e.target.files[0];
+  $("#batch").oninput = invalidate;
+  field.oninput = () => {
+    revision++;
+    invalidate();
+    upload.value = "";
+    loaded = true;
+    $("#filename").textContent = "Datos editados";
+  };
+  upload.onchange = run(async () => {
+    const file = upload.files[0];
     if (!file) return;
-    if (file.size > 500000) throw Error("Archivo demasiado grande");
-    field.value = await file.text();
-    $("form").requestSubmit();
+    const job = ++revision;
+    loaded = false;
+    invalidate();
+    field.value = "";
+    $("#filename").textContent = file.name;
+    if (file.size > 500000) throw Error("Archivo de más de 500 KB");
+    const raw = await file.text();
+    if (job !== revision) return;
+    field.value = raw;
+    loaded = true;
+    $("#batch").requestSubmit();
   });
-  $("form").onsubmit = run(() => {
-    clear();
-    const r = processBatch(field.value, $("input[type=number]").valueAsNumber);
-    $(".metrics").innerHTML = r.metrics.map((m) => card(...m)).join("");
-    const max = Math.max(1, ...r.groups.map((g) => g[1]));
-    $("#output").innerHTML =
-      '<div class="bar"><h2>' +
-      (id === "abasto" ? "Unidades por proveedor" : "Alertas por equipo") +
-      '</h2><span class="badge">' +
-      r.duplicates +
-      " duplicados omitidos</span></div>" +
-      r.groups
-        .map(
-          ([k, v]) =>
-            '<div><div class="bar"><small>' +
-            esc(k) +
-            "</small><b>" +
-            v +
-            '</b></div><div class="track"><i style="width:' +
-            (100 * v) / max +
-            '%"></i></div></div>',
-        )
-        .join("") +
-      table(r.columns, r.rows) +
-      '<div class="bar"><button id="out">Exportar acciones (' +
-      r.output.length +
-      ')</button><button class="secondary" id="report">Informe JSON</button></div><p>' +
-      esc(r.note) +
-      "</p>";
-    $("#out").onclick = () =>
-      download(id + ".csv", encode([r.columns, ...r.output]));
-    $("#report").onclick = () =>
-      download(id + ".json", JSON.stringify(r, null, 2));
+  $("#batch").onsubmit = run(() => {
+    invalidate();
+    if (!loaded) throw Error("Comprueba que el archivo se haya cargado.");
+    const r = processBatch(
+      field.value,
+      $("#param").valueAsNumber,
+      Object.fromEntries(new FormData($("#batch"))),
+    );
+    display(r, previous === field.value);
+    previous = field.value;
   });
-  $("form").requestSubmit();
+  $("#batch").requestSubmit();
 }
