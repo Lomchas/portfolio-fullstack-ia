@@ -18,7 +18,82 @@ import {
 import Network from "./Network.vue";
 import seed from "./seed.json";
 import { plan, apply, balance, type Snapshot, type Move } from "./plan";
-const offline = true;
+import { parseInventory, template } from "./inventory";
+const key = "norte-inventario-v2";
+let last = localStorage.getItem(key);
+const edit = ref(false);
+const draft = ref("");
+const stores = ref<string[]>([]);
+const costs = ref<number[]>([]);
+const own = ref(false);
+function configure() {
+  draft.value = template(state.value);
+  stores.value = [...state.value.stores];
+  const c = state.value.cost;
+  costs.value = [c[0][1], c[0][2], c[1][2]];
+  edit.value = true;
+}
+async function readFile(e: Event) {
+  try {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (!f) return;
+    if (f.size > 150000) throw Error("Máximo 150 KB");
+    draft.value = await f.text();
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+async function persist(next: Snapshot, custom: boolean) {
+  const save = () => {
+    if (localStorage.getItem(key) !== last)
+      throw Error(
+        "El inventario cambió en otra pestaña. Recarga para revisarlo.",
+      );
+    const serialized = JSON.stringify({ next, custom });
+    localStorage.setItem(key, serialized);
+    last = serialized;
+    state.value = next;
+    own.value = custom;
+  };
+  if (navigator.locks) await navigator.locks.request(key, save);
+  else save();
+}
+async function replaceInventory(useExample = false) {
+  try {
+    const [a, b, c] = costs.value;
+    const net = useExample
+      ? seed
+      : parseInventory(draft.value, stores.value, [
+          [0, a, b],
+          [a, 0, c],
+          [b, c, 0],
+        ]);
+    if (
+      (own.value || state.value.history.length) &&
+      !confirm(
+        "Se reemplazarán el inventario y el historial local. Exporta primero los movimientos que necesites. ¿Continuar?",
+      )
+    )
+      return;
+    await persist({ ...net, history: [], revision: 0 }, !useExample);
+    demand.value = 100;
+    capacity.value = 65;
+    factors.value = [0, 0, 0];
+    tab.value = 0;
+    edit.value = false;
+    error.value = "";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function sheet() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + template(state.value)]));
+  a.download = "inventario.csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
 const factors = ref([0, 0, 0]);
 const initial = (): Snapshot => ({
   ...structuredClone(seed),
@@ -30,9 +105,14 @@ const tab = ref(0),
   demand = ref(100),
   capacity = ref(65),
   modal = ref<HTMLDialogElement>();
-const busy = ref(!offline),
+const busy = ref(false),
   error = ref(""),
   info = ref(false);
+if (last) {
+  const saved = JSON.parse(last);
+  state.value = saved.next;
+  own.value = saved.custom;
+}
 const preview = computed(() =>
   plan(state.value, demand.value, capacity.value, factors.value),
 );
@@ -60,12 +140,14 @@ async function send() {
     moves: preview.value.moves,
   };
   try {
-    if (offline)
-      state.value = apply(toRaw(state.value), {
+    await persist(
+      apply(toRaw(state.value), {
         ...payload,
         time: new Date().toISOString(),
         gain: preview.value.gain,
-      });
+      }),
+      own.value,
+    );
     tab.value = 2;
   } catch (e) {
     error.value =
@@ -121,8 +203,7 @@ function csv(moves: Move[]) {
         </button>
       </nav>
       <span class="version"
-        ><i></i>{{ offline ? "Demo local" : "API local" }} · Datos
-        ficticios</span
+        ><i></i>{{ own ? "Inventario local" : "Ejemplo" }} · 3 sedes</span
       >
     </div>
   </header>
@@ -140,9 +221,18 @@ function csv(moves: Move[]) {
           }}
         </h1>
       </div>
-      <button class="white" aria-label="Cómo funciona" @click="info = !info">
-        <Info /> Cómo funciona
-      </button>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button
+          class="white"
+          id="import"
+          @click="edit ? (edit = false) : configure()"
+        >
+          {{ edit ? "Cerrar editor" : "Cargar inventario" }}
+        </button>
+        <button class="white" aria-label="Cómo funciona" @click="info = !info">
+          <Info /> Cómo funciona
+        </button>
+      </div>
     </div>
     <div v-if="info" class="notice">
       <button @click="info = false" aria-label="Cerrar"><X /></button>El plan
@@ -150,17 +240,50 @@ function csv(moves: Move[]) {
       Prioriza cada unidad por su margen menos el costo de moverla. La demanda
       se redondea hacia arriba por producto y sede. La capacidad es compartida y
       los costos son lineales. El margen es una estimación en COP, sujeta a que
-      se venda cada unidad.
-      {{
-        offline
-          ? "Al recargar se reinicia la demo."
-          : "Los cambios se guardan en SQLite."
-      }}
+      se venda cada unidad. Los movimientos confirmados se guardan en este
+      navegador.
     </div>
     <div v-if="error" class="notice">
       {{ error }} <button @click="error = ''">Cerrar</button>
     </div>
-    <template v-if="tab === 0">
+    <section v-if="edit" class="settings">
+      <h2>Preparar un inventario de tres sedes</h2>
+      <p>
+        Usa la plantilla para indicar ventas previstas de un día, stock y margen
+        unitario en pesos. Las columnas 1, 2 y 3 siguen el orden de las sedes.
+        La carga se guarda en este navegador.
+      </p>
+      <div class="fields">
+        <label v-for="(_, i) in stores"
+          >Sede {{ i + 1 }}<input v-model="stores[i]" maxlength="14"
+        /></label>
+      </div>
+      <div class="fields">
+        <label v-for="(route, i) in ['1 ↔ 2', '1 ↔ 3', '2 ↔ 3']"
+          >Transporte por unidad {{ route }} (COP)<input
+            v-model.number="costs[i]"
+            type="number"
+            min="0"
+        /></label>
+      </div>
+      <div class="bar">
+        <button class="white" @click="sheet">Descargar inventario CSV</button
+        ><input type="file" accept=".csv" @change="readFile" />
+      </div>
+      <textarea
+        rows="8"
+        aria-label="Datos de inventario"
+        v-model="draft"
+      ></textarea>
+      <div class="bar">
+        <button class="primary" id="load" @click="replaceInventory()">
+          Aplicar inventario</button
+        ><button class="white" @click="replaceInventory(true)">
+          Restaurar ejemplo
+        </button>
+      </div>
+    </section>
+    <template v-else-if="tab === 0">
       <div class="stats">
         <div>
           <span><Boxes /> Faltantes iniciales</span
@@ -370,18 +493,13 @@ function csv(moves: Move[]) {
       <a href="https://portfolio-daniellosada.vercel.app/web-portfolio"
         >Portafolio ↗</a
       >
-      · Norte &nbsp; / &nbsp;
-      {{
-        offline
-          ? "Simulación en memoria. Recarga para reiniciar."
-          : "Inventario local · Versión " + state.revision
-      }}
+      · Norte &nbsp; / &nbsp; Inventario local · Versión {{ state.revision }}
     </footer>
   </main>
   <dialog ref="modal">
     <h2>Confirmar {{ preview.total }} unidades</h2>
     <p>
-      Se aplicarán {{ preview.moves.length }} traslados al inventario de prueba.
+      Se aplicarán {{ preview.moves.length }} traslados al inventario local.
       Demanda por sede {{ factors.map((f) => f + demand).join(" / ") }} %.
     </p>
     <ul>

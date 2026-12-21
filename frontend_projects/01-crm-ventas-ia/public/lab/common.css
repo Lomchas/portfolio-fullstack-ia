@@ -436,3 +436,373 @@ form {
     font-size: 10px;
   }
 }
+.intro {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 18px 0 25px;
+  border-bottom: 1px solid var(--line);
+}
+.intro small {
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 11px;
+}
+.intro h1 {
+  font-size: 39px;
+  line-height: 1.08;
+  letter-spacing: -0.055em;
+}
+.stamp {
+  width: 62px;
+  height: 62px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: var(--pale);
+  border-radius: 18px;
+}
+.intro p {
+  margin-left: auto;
+  max-width: 48%;
+  font-size: 14px;
+}
+.tips {
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--ink);
+  min-height: 34px;
+  padding: 6px 12px;
+}
+dialog {
+  max-width: min(94vw, 550px);
+  border: 0;
+  border-radius: 20px;
+  padding: 26px;
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: #101d30a1;
+}
+dialog p {
+  margin: 12px 0 20px;
+}
+.panel {
+  box-shadow: 0 4px 11px #14233604;
+}
+.panel input[type="file"] {
+  font-size: 13px;
+}
+.panel p,
+details p {
+  font-size: 14px;
+}
+input,
+textarea,
+select {
+  max-width: 100%;
+  min-width: 0;
+}
+strong,
+b {
+  font-variant-numeric: tabular-nums;
+}
+[data-id="orbita"] {
+  background: #f9f7f2;
+  --accent: #ac3914;
+}
+[data-id="guardia"] {
+  --ink: #0b2841;
+  background: #f2f7fb;
+}
+[data-id="abasto"] {
+  background: #f6f6ed;
+  --ink: #23372c;
+  --accent: #336546;
+  --pale: #e0efb6;
+}
+[data-id="campo"],
+[data-id="conteo"] {
+  background: #f5f7fa;
+}
+[data-id="campo"] main,
+[data-id="conteo"] main,
+[data-id="campo"] header,
+[data-id="conteo"] header {
+  max-width: 1000px;
+}
+[data-id="campo"] .intro,
+[data-id="conteo"] .intro {
+  background: var(--ink);
+  border-radius: 18px;
+  padding: 22px;
+  color: white;
+}
+[data-id="campo"] .intro :is(p, small),
+[data-id="conteo"] .intro :is(p, small) {
+  color: var(--pale);
+}
+[data-id="campo"] .stamp,
+[data-id="conteo"] .stamp {
+  background: #ffffff18;
+}
+[data-id="campo"] #reports article {
+  padding: 20px !important;
+  background: #f2f7f5;
+  border-radius: 14px;
+  margin-bottom: 14px;
+}
+#guide button {
+  float: right;
+}
+@media (max-width: 760px) {
+  .intro {
+    flex-wrap: wrap;
+    padding: 10px 0 16px;
+    gap: 10px;
+  }
+  .intro p {
+    max-width: 100%;
+    margin-left: 0;
+    font-size: 13px;
+  }
+  .intro h1 {
+    font-size: 29px;
+  }
+  .stamp {
+    height: 51px;
+    width: 51px;
+  }
+  nav {
+    gap: 10px;
+  }
+  .intro small {
+    font-size: 10px;
+  }
+  .intro svg {
+    width: 24px;
+  }
+  header {
+    padding: 12px 0;
+  }
+  .tips {
+    font-size: 12px;
+  }
+}
+@media print {
+  .intro,
+  .tips,
+  .hide-print,
+  #status,
+  .badge:has(+ footer) {
+    display: none !important;
+  }
+  #reports article[hidden] {
+    display: none !important;
+  }
+}
+.tools {
+  margin: 18px 0;
+}
+.mapping {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+#rows,
+#open,
+#items,
+.tall {
+  max-height: 480px;
+  overflow: auto;
+}
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+#rows td:first-child,
+#items td:first-child {
+  font-weight: 750;
+}
+#rows button {
+  padding: 6px 12px;
+  min-height: 32px;
+}
+#issue,
+#warning {
+  color: #983319;
+}
+#trail {
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+}
+[data-id="reconix"] .metric:last-child {
+  background: #192942;
+  color: white;
+}
+[data-id="reconix"] .metric:last-child b {
+  color: #bcf0e1;
+}
+[data-id="reconix"] .track i {
+  background: #11916f;
+}
+.point {
+  display: grid;
+  grid-template-columns: minmax(85px, 1.45fr) 1fr 1fr 44px;
+  gap: 5px;
+  align-items: center;
+  padding: 4px 0;
+}
+.point input {
+  padding: 8px 6px;
+  margin: 0;
+  font-size: 14px;
+}
+.point b {
+  font-size: 11px;
+  text-align: center;
+}
+.point button {
+  padding: 4px;
+}
+.point input[type="number"] {
+  appearance: textfield;
+}
+.point input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.route {
+  grid-template-columns: minmax(350px, 1fr) minmax(0, 1.33fr);
+}
+.route .row {
+  align-items: end;
+}
+.route .row label:first-child {
+  flex: 1.45;
+}
+[data-id="ruta"] {
+  background: #edf3ef;
+}
+#trip svg {
+  background-image:
+    linear-gradient(90deg, #fff9 1px, transparent 1px),
+    linear-gradient(#fff9 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+}
+@media (max-width: 850px) {
+  .route {
+    grid-template-columns: 1fr;
+  }
+  .route .row {
+    gap: 5px;
+  }
+  .route .row label {
+    font-size: 11px;
+  }
+  .route .row input {
+    padding: 7px;
+  }
+}
+@media print {
+  .route > section:first-child {
+    display: none;
+  }
+}
+.finding {
+  border-left: 4px solid #da8e26;
+  background: #fff;
+  padding: 12px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.finding small {
+  display: block;
+  font-weight: 500;
+  color: #667184;
+  margin: 8px 0;
+}
+[data-id="conteo"] .grid {
+  grid-template-columns: minmax(310px, 2fr) minmax(0, 3fr);
+}
+@media (max-width: 820px) {
+  [data-id="conteo"] .grid {
+    grid-template-columns: 1fr;
+  }
+}
+#batch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  margin: 12px 0;
+}
+#batch label {
+  flex: 1 1 84px;
+  min-width: 0;
+  margin: 0;
+}
+#batch label:first-child {
+  flex-basis: 220px;
+}
+#batch input {
+  margin-bottom: 0;
+}
+.ticket {
+  display: grid;
+  grid-template-columns: 2fr 1.4fr 2fr;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 6px;
+  border-top: 1px solid #dce1eb;
+  overflow-wrap: anywhere;
+}
+.ticket label,
+.ticket input {
+  margin: 0;
+}
+.ticket strong {
+  font-size: 16px;
+}
+[data-tone="Vencido"],
+#warning {
+  color: #ad371b;
+  font-weight: 700;
+}
+[data-tone="Avisar"] {
+  color: #925600;
+}
+[data-tone="En plazo"] {
+  color: #167356;
+}
+#orders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.buy input {
+  min-width: 90px;
+  padding: 8px;
+  margin: 0;
+}
+.buy input[data-pack] {
+  min-width: 55px;
+  width: 70px;
+}
+.buy td {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .ticket {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ticket label {
+    grid-column: 1/-1;
+  }
+  #batch label:first-child {
+    flex-basis: 100%;
+  }
+}

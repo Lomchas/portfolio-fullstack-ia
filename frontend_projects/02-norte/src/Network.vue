@@ -94,7 +94,7 @@ function sum(i: number, field: "origin" | "dest") {
       font-weight="800"
       letter-spacing="2"
     >
-      VALLE DE ABURRÁ
+      RED DE SEDES
     </text>
     <path d="M624 38L632 17L640 38L632 34Z" fill="#234444" />
     <text x="628" y="51" font-size="11">N</text>
@@ -137,7 +137,7 @@ function sum(i: number, field: "origin" | "dest") {
           fill="#fff"
           font-size="15"
         >
-          {{ stores[i] }}
+          {{ stores[i].slice(0, 14) }}
         </text>
         <text
           x="77"

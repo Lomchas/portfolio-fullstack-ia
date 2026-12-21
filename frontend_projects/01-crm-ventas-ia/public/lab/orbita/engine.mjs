@@ -15,6 +15,8 @@ export function schedule(tasks) {
       typeof t.name !== "string" ||
       !t.name.trim() ||
       t.name.length > 60 ||
+      (t.owner != null &&
+        (typeof t.owner !== "string" || t.owner.length > 50)) ||
       !Number.isInteger(t.days) ||
       t.days < 1 ||
       t.days > 365 ||

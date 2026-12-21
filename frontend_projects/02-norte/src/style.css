@@ -477,3 +477,48 @@ ul {
     font-size: 10px;
   }
 }
+.settings {
+  padding: 22px;
+  display: grid;
+  gap: 16px;
+}
+.settings .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 12px;
+}
+.settings input,
+.settings textarea {
+  border: 1px solid #bbcfc9;
+  padding: 10px;
+  border-radius: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.settings textarea {
+  white-space: pre;
+}
+.settings .bar {
+  padding: 0;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.settings .bar input {
+  max-width: 340px;
+}
+.heading {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 740px) {
+  .heading #import {
+    font-size: 13px;
+  }
+  .settings {
+    padding: 14px;
+  }
+  .settings .bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -57,3 +57,13 @@ test("raising local demand protects stock at that branch", () => {
     17,
   );
 });
+
+import { template, parseInventory } from "./src/inventory.ts";
+test("reimport exact warehouse snapshot, reject duplicate or malformed SKU", () => {
+  const rows = template(seed);
+  const parse = (s) => parseInventory(s, seed.stores, seed.cost);
+  assert.deepEqual(parse(rows), seed);
+  assert.throws(() => parse(rows + "\n" + rows.split("\r\n")[1]));
+  assert.throws(() => parse(rows.replace("Café", "=1+1")));
+  assert.throws(() => parseInventory(rows, ["A", "a", "C"], seed.cost));
+});
