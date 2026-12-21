@@ -1,3 +1,4 @@
+import { readFile } from "../csv.mjs";
 import { offline, database } from "../offline.mjs";
 import { $, shell, run, esc, csv, card, message, table } from "../shared.mjs";
 offlineSetup();
@@ -18,7 +19,42 @@ let records = [],
   catalog,
   events;
 $("#app").innerHTML =
-  '<div class="metrics"></div><div class="grid"><div><section class="panel"><h2>Entrada de conteo</h2><form id="count"><label>Código<input name="code" required maxlength="40" list="codes" autocomplete="off" placeholder="Ej. 77001"></label><datalist id="codes"></datalist><label>Unidades encontradas<input type="number" inputmode="numeric" name="qty" required value="1" min="0" max="99999"></label><button>Sumar al conteo</button></form><div class="bar"><button class="secondary" id="camera">Leer con cámara</button><button class="secondary" id="undo">Deshacer último</button></div><video muted playsinline hidden style="width:100%"></video><p>Un conteo de cero confirma una ausencia. Toca un código en la tabla para seleccionarlo.</p></section><details style="margin-top:12px"><summary>Agregar referencia</summary><form id="new"><label>Código<input name="code" maxlength="40" required></label><label>Nombre<input required maxlength="54" name="product"></label><label>Existencia esperada<input name="qty" type="number" min="0" max="999999" required></label><button>Agregar al catálogo</button></form></details></div><section class="panel"><div class="bar"><h2>Inventario físico</h2><button id="out" class="secondary">CSV</button></div><div class="track"><i></i></div><div id="items"></div><button id="close">Cerrar corte</button><p>El cierre guarda una copia local e inicia un conteo en blanco con los mismos saldos esperados.</p><div id="history"></div></section></div>';
+  '<div class="metrics"></div><div class="grid"><div><section class="panel"><h2>Entrada de conteo</h2><form id="count"><label>Código<input name="code" required maxlength="40" list="codes" autocomplete="off" placeholder="Ej. 77001"></label><datalist id="codes"></datalist><label>Unidades encontradas<input type="number" inputmode="numeric" name="qty" required value="1" min="0" max="99999"></label><button>Sumar al conteo</button></form><div class="bar"><button class="secondary" id="camera">Leer con cámara</button><button class="secondary" id="undo">Deshacer último</button></div><video muted playsinline hidden style="width:100%"></video><p>Un conteo de cero confirma una ausencia. Toca un código en la tabla para seleccionarlo.</p></section><details style="margin-top:12px"><summary>Agregar referencia</summary><form id="new"><label>Código<input name="code" maxlength="40" required></label><label>Nombre<input required maxlength="54" name="product"></label><label>Existencia esperada<input name="qty" type="number" min="0" max="999999" required></label><button>Agregar al catálogo</button></form></details></div><section class="panel"><div class="bar"><h2>Inventario físico</h2><button id="out" class="secondary">CSV</button></div><div class="track"><i></i></div><div id="items"></div><button id="close">Revisar y cerrar</button><p>Desmarca el conteo ciego para revisar diferencias, corregir cantidades o exportar. El cierre inicia otro conteo con los mismos saldos esperados.</p><div id="history"></div></section></div>';
+$(".grid").insertAdjacentHTML(
+  "beforebegin",
+  `<section class="panel"><div class="bar"><h2 id="warehouse"></h2><label><input id="blind" type="checkbox" checked> Conteo ciego</label><button id="template" class="secondary">Plantilla CSV</button></div><details><summary>Configurar sede e importar catálogo</summary><form id="setup"><label>Sede<input required name="site" maxlength="48"></label><label>Catálogo CSV · codigo, producto, esperado<input type="file" required accept=".csv"></label><p>Importa antes de contar. El catálogo nuevo sustituye las referencias de ejemplo y conserva los cierres anteriores.</p><button>Usar catálogo</button></form></details></section>`,
+);
+$("#template").onclick = () =>
+  csv("catalogo", [["codigo", "producto", "esperado"], ...seed]);
+$("#blind").onchange = run(render);
+$("#setup").onsubmit = run(async (e) => {
+  const f = new FormData(e.target),
+    site = f.get("site").trim();
+  const { headers, rows } = await readFile(
+    $("#setup input[type=file]").files[0],
+    500,
+  );
+  if (
+    !site ||
+    headers.join(",") !== "codigo,producto,esperado" ||
+    new Set(rows.map((r) => r[0])).size !== rows.length ||
+    rows.some(
+      ([c, n, x]) =>
+        !c || c.length > 40 || !n || n.length > 60 || !/^\d{1,6}$/.test(x),
+    )
+  )
+    throw Error("Revisa sede, columnas, códigos únicos y existencias enteras.");
+  if (events.length)
+    throw Error("Hay un conteo en curso. Ciérralo antes de importar.");
+  if (
+    !confirm("¿Sustituir el catálogo actual por " + rows.length + " productos?")
+  )
+    return;
+  await save("catalog", { site, items: rows.map(([c, n, q]) => [c, n, +q]) });
+  e.target.reset();
+  message("Catálogo importado");
+});
+let site;
 const field = $("#count input");
 const titles = ["Código", "Producto", "Esperado", "Real", "Diferencia"];
 const data = () =>
@@ -35,22 +71,62 @@ const data = () =>
   });
 async function render() {
   records = (await db.all()).sort((a, b) => a.time - b.time);
+  const start = records.findLastIndex((r) => r.kind === "catalog");
+  const active = records[start];
+  site = active?.site || "Inventario de ejemplo";
+  $("#warehouse").textContent = site;
   catalog = [
-    ...seed,
+    ...(active?.items || seed),
     ...records
+      .slice(start + 1)
       .filter((x) => x.kind === "sku")
       .map((x) => [x.code, x.name, x.qty]),
   ];
-  const last = records.findLastIndex((x) => x.kind === "close");
+  const last = Math.max(
+    start,
+    records.findLastIndex((x) => x.kind === "close"),
+  );
   events = records.slice(last + 1).filter((x) => x.kind === "add");
   const rows = data(),
     done = rows.filter((r) => r[4] !== "");
   $(".metrics").innerHTML =
     card("Referencias", catalog.length) +
     card("Contadas", done.length) +
-    card("Diferencias", done.filter((r) => r[4]).length);
+    card("Por contar", rows.length - done.length);
   $(".track i").style.width = (done.length * 100) / catalog.length + "%";
-  $("#items").innerHTML = table(titles, rows);
+  const blind = $("#blind").checked;
+  $("#items").innerHTML = blind
+    ? table(
+        ["Código", "Producto", "Conteo"],
+        rows.map((r) => [r[0], r[1], r[3]]),
+      )
+    : table(titles, rows);
+  $("#out").disabled = blind;
+  if (!blind) {
+    document.querySelectorAll("#items tbody tr").forEach((tr, i) => {
+      if (rows[i][4]) {
+        tr.style.background = "#fff3d9";
+        const btn = document.createElement("button");
+        btn.className = "secondary";
+        btn.textContent = "Recontar";
+        btn.onclick = run(async () => {
+          const x = prompt(
+            "Conteo de verificación para " +
+              rows[i][1] +
+              ". Sustituye el total físico anterior.",
+          );
+          if (x === null) return;
+          if (!/^\d{1,6}$/.test(x)) throw Error("Revisa las unidades");
+          await save("add", {
+            code: rows[i][0],
+            qty: Number(x) - rows[i][3],
+            type: "recount",
+          });
+        });
+        tr.lastChild.append(" ", btn);
+      }
+    });
+  }
   document.querySelectorAll("tbody tr").forEach((tr, i) => {
     const cell = tr.cells[0],
       btn = document.createElement("button");
@@ -74,18 +150,33 @@ async function render() {
         '<p style="margin-top:8px"><button class="secondary" data-index="' +
         i +
         '">CSV · ' +
+        esc(c.site || "") +
+        " · " +
+        esc(c.owner || "") +
+        " · " +
         new Date(c.time).toLocaleString("es-CO") +
         "</button></p>",
     )
     .join("");
   $("#history").onclick = (e) => {
-    if (e.target.dataset.index != null)
-      csv("corte", [titles, ...history[e.target.dataset.index].rows]);
+    if (e.target.dataset.index != null) {
+      const c = history[e.target.dataset.index];
+      csv("corte", [
+        ["Sede", "Responsable", "Cierre", "Nota", ...titles],
+        ...c.rows.map((r) => [
+          c.site,
+          c.owner,
+          new Date(c.time).toISOString(),
+          c.note,
+          ...r,
+        ]),
+      ]);
+    }
   };
 }
 async function save(kind, item) {
   await db.add({
-    id: kind === "sku" ? "sku-" + item.code : crypto.randomUUID(),
+    id: crypto.randomUUID(),
     kind,
     time: Date.now(),
     ...item,
@@ -119,8 +210,26 @@ $("#undo").onclick = run(async () => {
 });
 $("#out").onclick = () => csv("conteo", [titles, ...data()]);
 $("#close").onclick = run(async () => {
-  if (confirm("¿Cerrar y guardar el corte actual?"))
-    await save("close", { rows: data() });
+  if ($("#blind").checked) {
+    $("#blind").checked = false;
+    await render();
+    message("Revisa las diferencias y pulsa de nuevo para cerrar.");
+    return;
+  }
+  const owner = prompt("Responsable del cierre")?.trim();
+  if (!owner) return;
+  const issues = data().filter((r) => r[4] !== 0).length;
+  const note = issues
+    ? prompt(
+        issues + " diferencias. Indica el motivo o la acción pendiente.",
+      )?.trim()
+    : "Sin diferencias";
+  if (!note) throw Error("Cierre cancelado. Documenta las diferencias.");
+  if (confirm("¿Guardar el corte y comenzar uno nuevo?")) {
+    await save("close", { site, owner, note, rows: data() });
+    $("#blind").checked = true;
+    await render();
+  }
 });
 const video = $("video");
 let timer;

@@ -1,5 +1,5 @@
 const prefix = "dl-" + self.registration.scope + "-";
-const cacheKey = prefix + "1";
+const cacheKey = prefix + "2";
 const urls = [
   "index.html",
   "app.mjs",
@@ -9,6 +9,7 @@ const urls = [
   "../offline.mjs",
   "../shared.mjs",
   "../common.css",
+  "../csv.mjs",
 ].map((x) => new URL(x, self.registration.scope).href);
 self.addEventListener("install", (e) =>
   e.waitUntil(

@@ -42,6 +42,7 @@ export function database(name) {
   return {
     all: () => call("getAll"),
     add: (x) => call("add", x),
+    put: (x) => call("put", x),
     remove: (id) => call("delete", id),
   };
 }
