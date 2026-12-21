@@ -1,5 +1,7 @@
 # 💼 Portfolio Projects — Fullstack + IA + Automatización para Ventas
 
+[Portafolio](https://portfolio-daniellosada.vercel.app/web-portfolio) · [Hoja de vida](https://portfolio-daniellosada.vercel.app/cv) · [Código del sitio](https://github.com/Lomchas/Portfolio) · [Proyectos](https://github.com/Lomchas/portfolio-fullstack-ia) · [CRM](https://portfolio-fullstack-ia.vercel.app/)
+
 Monorepo de portafolio de **Daniel Losada**: proyectos Fullstack (Web y Mobile) + Automatización de procesos + Integración de IA para negocios y equipos de ventas.
 
 > 🎯 Objetivo: demostrar que puedo construir productos completos (frontend + backend + mobile), automatizar ventas/operaciones e integrar IA (chatbots, RAG, agentes, CRM inteligente).

@@ -30,7 +30,7 @@ export default function Sidebar() {
         {open ? <X size={20} /> : <Menu size={20} />}
       </button>
       <aside
-        className={`fixed z-40 flex h-screen w-64 flex-col border-r border-white/10 bg-slate-950/95 p-4 backdrop-blur transition-transform md:static md:translate-x-0 ${
+        className={`fixed z-40 flex h-screen overflow-y-auto w-64 flex-col border-r border-white/10 bg-slate-950/95 p-4 backdrop-blur transition-transform md:static md:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -63,6 +63,10 @@ export default function Sidebar() {
             );
           })}
         </nav>
+        <div className="mt-4 flex flex-wrap gap-4 border-t border-white/10 px-3 pt-4 text-xs text-sky-300">
+          <a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio ↗</a>
+          <a href="https://portfolio-daniellosada.vercel.app/cv">Ver CV ↗</a>
+        </div>
 
         <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-3">
           <p className="text-[11px] uppercase tracking-widest text-slate-500">Pipeline activo</p>
