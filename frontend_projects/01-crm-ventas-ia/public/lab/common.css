@@ -1,0 +1,416 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: #f4f5f8;
+  --ink: #172139;
+  --accent: #4444cb;
+  --pale: #e6e7ff;
+  --line: #dce1ea;
+}
+body[data-id="ruta"],
+body[data-id="campo"] {
+  --accent: #096752;
+  --pale: #c6f9df;
+  --ink: #0e302c;
+}
+body[data-id="abasto"],
+body[data-id="orbita"] {
+  --accent: #a73c16;
+  --pale: #ffdfbd;
+  --ink: #312534;
+}
+body[data-id="guardia"] {
+  --accent: #1064ad;
+  --pale: #c8e8ff;
+}
+header,
+main {
+  width: min(1160px, 93%);
+  margin: auto;
+}
+header,
+nav,
+.bar,
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+header,
+.bar {
+  justify-content: space-between;
+}
+header {
+  padding: 19px 0;
+  font-size: 13px;
+  font-weight: 720;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+nav {
+  gap: 22px;
+}
+.mark {
+  display: inline-grid;
+  place-items: center;
+  background: var(--ink);
+  color: white;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  margin-right: 10px;
+  letter-spacing: -1px;
+}
+.hero {
+  position: relative;
+  isolation: isolate;
+  background: var(--ink);
+  overflow: hidden;
+  border-radius: 20px;
+  color: white;
+  padding: 30px clamp(22px, 4vw, 48px);
+}
+.hero svg {
+  position: absolute;
+  right: -3%;
+  top: -32%;
+  height: 170%;
+  width: 47%;
+  color: var(--pale);
+  z-index: -1;
+}
+small,
+th {
+  font-size: 12px;
+  font-weight: 730;
+  letter-spacing: 0.04em;
+}
+.hero small {
+  color: var(--pale);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(36px, 5vw, 60px);
+  letter-spacing: -0.06em;
+  line-height: 1.3;
+}
+h2 {
+  font-size: 19px;
+  letter-spacing: -0.03em;
+}
+h3 {
+  font-size: 15px;
+}
+p {
+  color: #586478;
+}
+.hero p {
+  color: #e3e9f4;
+  max-width: 59%;
+}
+.grid,
+.metrics {
+  display: grid;
+  gap: 16px;
+  margin: 18px 0;
+  align-items: start;
+}
+.grid {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.metrics {
+  grid-template-columns: repeat(3, 1fr);
+  align-items: stretch;
+}
+.panel,
+.metric,
+details {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: white;
+  padding: 21px;
+  min-width: 0;
+}
+.metric {
+  padding: 17px 21px;
+  color: #55617a;
+  font-weight: 590;
+}
+.metric b {
+  display: block;
+  font-size: clamp(23px, 3vw, 34px);
+  color: var(--ink);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.metric:last-child {
+  background: var(--pale);
+  border-color: transparent;
+  color: var(--ink);
+}
+.panel > *,
+details > * {
+  margin-bottom: 14px;
+}
+.panel > :last-child,
+details > :last-child {
+  margin-bottom: 0;
+}
+button,
+.button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 720;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: white;
+  cursor: pointer;
+  padding: 11px 16px;
+  border-radius: 10px;
+  min-height: 42px;
+}
+button:hover,
+.button:hover {
+  filter: brightness(0.92);
+  text-decoration: none;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.secondary,
+.button {
+  background: #eef1f5;
+  color: var(--ink);
+}
+.danger {
+  background: #ffebe8;
+  color: #a4261c;
+}
+label,
+summary {
+  font-weight: 670;
+  font-size: 13px;
+  display: block;
+}
+summary {
+  cursor: pointer;
+}
+summary:before {
+  content: "＋ ";
+  color: var(--accent);
+}
+details[open] summary:before {
+  content: "− ";
+}
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 15px;
+  background: white;
+  color: var(--ink);
+  font-weight: 450;
+  border-radius: 9px;
+  border: 1px solid #c9cfdd;
+  padding: 10px;
+  width: 100%;
+  margin-top: 5px;
+  accent-color: var(--accent);
+}
+input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  vertical-align: middle;
+  margin: 0 5px 0 0;
+}
+input[type="file"] {
+  font-size: 12px;
+}
+textarea,
+pre,
+code {
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+textarea {
+  resize: vertical;
+  min-height: 126px;
+}
+pre {
+  padding: 14px;
+  background: #111b2f;
+  color: #a3ebb8;
+  border-radius: 12px;
+}
+.scroll {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+td,
+th {
+  padding: 12px 10px;
+  border-bottom: 1px solid #edf0f3;
+}
+th {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: #596880;
+  background: #f5f7fa;
+}
+.badge {
+  font-size: 12px;
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-weight: 700;
+  background: var(--pale);
+  color: var(--accent);
+}
+.warn {
+  background: #ffedc7;
+  color: #7b4c03;
+}
+#status:not(:empty) {
+  margin: 14px 0;
+  background: #fff3cf;
+  padding: 12px;
+  border-radius: 10px;
+  color: #613e00;
+}
+footer {
+  padding: 24px 0 48px;
+  font-size: 13px;
+  color: #596880;
+}
+.row > * {
+  flex: 1;
+  min-width: 0;
+}
+form {
+  display: grid;
+  gap: 14px;
+}
+.track {
+  height: 8px;
+  background: #e6ebf1;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.track i {
+  display: block;
+  background: var(--accent);
+  height: 100%;
+}
+@media (max-width: 780px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  header {
+    font-size: 12px;
+  }
+  nav {
+    gap: 12px;
+  }
+  .hero svg {
+    opacity: 0.25;
+    width: 68%;
+  }
+  .hero p {
+    max-width: 100%;
+  }
+  .metrics {
+    gap: 6px;
+    margin: 12px 0;
+  }
+  .metric {
+    padding: 12px 8px;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .metric b {
+    font-size: 18px;
+  }
+  .panel,
+  details {
+    padding: 15px;
+  }
+  .bar {
+    gap: 8px;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  textarea {
+    font-size: 13px;
+  }
+  .mark {
+    margin-right: 4px;
+  }
+}
+@media print {
+  header,
+  button,
+  .button,
+  form,
+  details,
+  footer,
+  .hero svg,
+  .hide-print {
+    display: none !important;
+  }
+  .hero,
+  .hero p,
+  .hero small {
+    color: black;
+    background: white;
+    padding: 4px;
+  }
+  .grid {
+    display: block;
+  }
+  .panel {
+    break-inside: avoid;
+  }
+  .scroll {
+    overflow: visible;
+  }
+  td {
+    white-space: normal;
+  }
+  body {
+    background: white;
+  }
+}

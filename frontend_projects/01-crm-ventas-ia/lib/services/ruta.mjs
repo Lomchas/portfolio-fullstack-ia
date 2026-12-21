@@ -1,0 +1,92 @@
+import { requireValue as check } from "./http.mjs";
+function km(a, b) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((a.lat - b.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) *
+      Math.cos(b.lat * rad) *
+      Math.sin(((a.lon - b.lon) * rad) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+// Held–Karp: minimum cost to start at 0, visit a subset and finish at j.
+export function solveRoute(body) {
+  const { stops, roundTrip = true } = body || {};
+  check(
+    Array.isArray(stops) && stops.length >= 2 && stops.length <= 13,
+    "Se requiere una base y entre 1 y 12 paradas",
+  );
+  check(typeof roundTrip === "boolean", "roundTrip debe ser booleano");
+  const names = new Set();
+  for (const p of stops) {
+    check(
+      typeof p?.name === "string" &&
+        p.name.trim() &&
+        p.name.length <= 48 &&
+        !names.has(p.name.trim()),
+      "Nombres vacíos o duplicados",
+    );
+    names.add(p.name.trim());
+    check(
+      Number.isFinite(p.lat) &&
+        Math.abs(p.lat) <= 90 &&
+        Number.isFinite(p.lon) &&
+        Math.abs(p.lon) <= 180,
+      "Coordenada fuera de rango",
+    );
+  }
+  const n = stops.length - 1,
+    all = (1 << n) - 1;
+  const dist = stops.map((a) => stops.map((b) => km(a, b)));
+  const costs = new Float64Array((all + 1) * n).fill(Infinity);
+  const parent = new Int16Array(costs.length).fill(-1);
+  for (let j = 0; j < n; j++) costs[(1 << j) * n + j] = dist[0][j + 1];
+  for (let mask = 1; mask <= all; mask++) {
+    for (let j = 0; j < n; j++) {
+      if (!(mask & (1 << j))) continue;
+      const prev = mask ^ (1 << j),
+        at = mask * n + j;
+      for (let k = 0; k < n; k++)
+        if (prev & (1 << k)) {
+          const next = costs[prev * n + k] + dist[k + 1][j + 1];
+          if (next < costs[at]) {
+            costs[at] = next;
+            parent[at] = k;
+          }
+        }
+    }
+  }
+  let best = Infinity,
+    last = -1;
+  for (let j = 0; j < n; j++) {
+    const d = costs[all * n + j] + (roundTrip ? dist[j + 1][0] : 0);
+    if (d < best) {
+      best = d;
+      last = j;
+    }
+  }
+  const path = roundTrip ? [0] : [];
+  for (let mask = all; last >= 0;) {
+    path.unshift(last + 1);
+    const old = last;
+    last = parent[mask * n + last];
+    mask ^= 1 << old;
+  }
+  path.unshift(0);
+  const initial = stops
+    .slice(1)
+    .reduce((s, _, i) => s + dist[i][i + 1], roundTrip ? dist[n][0] : 0);
+  const fmt = (v) => +v.toFixed(3);
+  return {
+    initialKm: fmt(initial),
+    optimalKm: fmt(best),
+    savedKm: fmt(initial - best),
+    path,
+    legs: path
+      .slice(1)
+      .map((p, i) => ({
+        from: stops[path[i]].name,
+        to: stops[p].name,
+        km: fmt(dist[path[i]][p]),
+      })),
+  };
+}
