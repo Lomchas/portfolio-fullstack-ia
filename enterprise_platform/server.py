@@ -1,5 +1,7 @@
 """Local synthetic pilot. No third-party dependencies; never expose to the Internet."""
 import argparse
+import base64
+import hmac
 import hashlib
 import json
 import logging
@@ -12,6 +14,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import UUID, uuid4
+from urllib.parse import parse_qsl
 
 BASE = Path(__file__).resolve().parent
 API = '/api/v1'
@@ -307,7 +310,117 @@ def command(conn,actor,path,data,key,correlation):
     return status,response
 
 
-def read(conn,actor,path):
+def queue_error(message='Invalid queue query or cursor'):
+    return Problem(400,'invalid_queue_query',message)
+
+
+def queue_options(conn,actor,path):
+    _,_,query=path.partition('?')
+    try:
+        pairs=parse_qsl(query,keep_blank_values=True,strict_parsing=True,errors='strict',max_num_fields=6)
+    except (ValueError,UnicodeError):
+        raise queue_error()
+    options=dict(pairs)
+    if len(options)!=len(pairs) or set(options)-{'limit','cursor','siteId','status','priority','category'}:
+        raise queue_error()
+    raw_limit=options.get('limit',str(MAX_LIST))
+    if not re.fullmatch(r'[0-9]{1,3}',raw_limit) or not 1<=int(raw_limit)<=MAX_LIST:
+        raise queue_error('limit must be 1–200')
+    filters={k:options[k] for k in ('siteId','priority','category') if k in options}
+    filters['status']=options.get('status','all')
+    if filters['status'] not in ('all','active','open','assigned','corrected','closed'):
+        raise queue_error('Invalid status filter')
+    if filters.get('priority','low') not in ('low','medium','high','critical'):
+        raise queue_error('Invalid priority filter')
+    if filters.get('category','other') not in ('quality','safety','logistics','other'):
+        raise queue_error('Invalid category filter')
+    if 'siteId' in filters:
+        if not re.fullmatch(r'[a-z0-9-]{1,64}',filters['siteId']):
+            raise queue_error('Invalid siteId filter')
+        allowed_site(conn,actor,filters['siteId'])
+    return int(raw_limit),filters,options.get('cursor')
+
+
+def cursor_encode(secret,scope,row):
+    payload=canonical([1,scope,row['active_rank'],row['priority_rank'],row['status_rank'],row['received_at'],row['id']]).encode()
+    signature=hmac.digest(secret,payload,'sha256')
+    def b64(data): return base64.urlsafe_b64encode(data).decode().rstrip('=')
+    return b64(payload)+'.'+b64(signature)
+
+
+def cursor_decode(secret,scope,token):
+    if token is None: return None
+    try:
+        if len(token)>1024 or not re.fullmatch(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+',token):
+            raise ValueError()
+        def unb64(value):
+            decoded=base64.b64decode(value+'='*(-len(value)%4),altchars=b'-_',validate=True)
+            if base64.urlsafe_b64encode(decoded).decode().rstrip('=')!=value: raise ValueError()
+            return decoded
+        raw,signature=map(unb64,token.split('.'))
+        if not hmac.compare_digest(signature,hmac.digest(secret,raw,'sha256')):
+            raise ValueError()
+        decoded=json.loads(raw)
+        if not isinstance(decoded,list) or len(decoded)!=7 or decoded[0]!=1 or decoded[1]!=scope:
+            raise ValueError()
+        a,p,s,received,id_=decoded[2:]
+        if type(a) is not int or type(p) is not int or type(s) is not int or a not in (0,1) or not 0<=p<=3 or not 0<=s<=3:
+            raise ValueError()
+        if (a==1)!=(s==3) or not isinstance(received,str) or not received or len(received)>64:
+            raise ValueError()
+        validate_uuid(id_,'cursorId')
+        return (a,p,s,received,id_)
+    except (ValueError,TypeError,UnicodeError,Problem):
+        raise queue_error('Invalid or expired cursor; restart pagination') from None
+
+
+def queue_read(conn,actor,path,secret):
+    limit,filters,token=queue_options(conn,actor,path)
+    scope=sha(canonical([actor['tenant_id'],actor['id'],actor['role'],filters]))
+    after=cursor_decode(secret,scope,token)
+    # All queries share the same authorization scope; filters only narrow it.
+    where=['i.tenant_id=?','m.actor_id=?']
+    params=[actor['tenant_id'],actor['id']]
+    if 'siteId' in filters:
+        where.append('i.site_id=?'); params.append(filters['siteId'])
+    if filters['status']=='active': where.append("i.status<>'closed'")
+    elif filters['status']!='all':
+        where.append('i.status=?'); params.append(filters['status'])
+    for key in ('priority','category'):
+        if key in filters:
+            where.append('i.'+key+'=?'); params.append(filters[key])
+    scoped="""SELECT i.* FROM incidents i JOIN memberships m ON m.tenant_id=i.tenant_id AND m.site_id=i.site_id WHERE """+' AND '.join(where)
+    totals=conn.execute("""SELECT COUNT(*) total,
+      COALESCE(SUM(status<>'closed'),0) active,
+      COALESCE(SUM(status='open'),0) open,
+      COALESCE(SUM(status='assigned'),0) assigned,
+      COALESCE(SUM(status='corrected'),0) corrected,
+      COALESCE(SUM(status='closed'),0) closed,
+      COALESCE(SUM(priority='critical' AND status<>'closed'),0) criticalActive
+      FROM ("""+scoped+')',params).fetchone()
+    ranked="""WITH scoped AS ("""+scoped+"""), ranked AS (
+      SELECT scoped.*,
+       CASE WHEN status='closed' THEN 1 ELSE 0 END AS active_rank,
+       CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END AS priority_rank,
+       CASE status WHEN 'open' THEN 0 WHEN 'assigned' THEN 1 WHEN 'corrected' THEN 2 ELSE 3 END AS status_rank
+      FROM scoped) SELECT * FROM ranked"""
+    page_params=list(params)
+    if after is not None:
+        a,p,s,received,id_=after
+        ranked+=""" WHERE (active_rank,priority_rank,status_rank)>(?,?,?)
+          OR ((active_rank,priority_rank,status_rank)=(?,?,?)
+             AND (received_at<? OR (received_at=? AND id>?)))"""
+        page_params.extend([a,p,s,a,p,s,received,received,id_])
+    ranked+=' ORDER BY active_rank,priority_rank,status_rank,received_at DESC,id LIMIT ?'
+    page_params.append(limit+1)
+    rows=conn.execute(ranked,page_params).fetchall()
+    page=rows[:limit]; more=len(rows)>limit
+    return 200,{'items':[item(r) for r in page],'truncated':more,
+                'nextCursor':cursor_encode(secret,scope,page[-1]) if more else None,
+                'totals':dict(totals)}
+
+
+def read(conn,actor,path,cursor_key):
     t,a=actor['tenant_id'],actor['id']
     if path==API+'/me':
         return 200,{'tenantId':t,'actorId':a,'role':actor['role']}
@@ -317,9 +430,8 @@ def read(conn,actor,path):
     if path==API+'/members':
         rows=conn.execute("SELECT DISTINCT members.actor_id FROM memberships mine JOIN memberships members ON members.tenant_id=mine.tenant_id AND members.site_id=mine.site_id JOIN actors users ON users.tenant_id=members.tenant_id AND users.id=members.actor_id WHERE mine.tenant_id=? AND mine.actor_id=? AND users.role IN ('operator','supervisor') ORDER BY members.actor_id",(t,a))
         return 200,{'items':[r[0] for r in rows]}
-    if path==API+'/incidents':
-        rows=conn.execute('SELECT i.* FROM incidents i JOIN memberships m ON m.tenant_id=i.tenant_id AND m.site_id=i.site_id WHERE i.tenant_id=? AND m.actor_id=? ORDER BY received_at DESC,i.id LIMIT ?',(t,a,MAX_LIST+1)).fetchall()
-        return 200,{'items':[item(r) for r in rows[:MAX_LIST]],'truncated':len(rows)>MAX_LIST}
+    if path==API+'/incidents' or path.startswith(API+'/incidents?'):
+        return queue_read(conn,actor,path,cursor_key)
     m=re.fullmatch(API+r'/incidents/([^/]+)/audit',path)
     if m:
         permit(actor,'supervisor','auditor')
@@ -412,7 +524,9 @@ class Handler(BaseHTTPRequestHandler):
             conn=open_db(self.server.db_path)
             actor=identity(conn,self.headers.get('Authorization'))
             if self.command=='GET':
-                status,result=read(conn,actor,self.path)
+                conn.execute('BEGIN') # consistent authorization-scoped totals and page snapshot
+                actor=identity(conn,self.headers.get('Authorization'))
+                status,result=read(conn,actor,self.path,self.server.cursor_key); conn.commit()
             else:
                 data=self.body(); conn.execute('BEGIN IMMEDIATE')
                 actor=identity(conn,self.headers.get('Authorization'))
@@ -455,7 +569,7 @@ class PilotHTTPServer(ThreadingHTTPServer):
 
 def make_server(path,port=8090,request_timeout=10):
     init(path)
-    server=PilotHTTPServer(('127.0.0.1',port),Handler); server.db_path=path; server.request_timeout=request_timeout
+    server=PilotHTTPServer(('127.0.0.1',port),Handler); server.db_path=path; server.request_timeout=request_timeout; server.cursor_key=secrets.token_bytes(32)
     return server
 
 
