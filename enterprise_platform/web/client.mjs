@@ -1,4 +1,14 @@
 export const roles = { canCreate: role => ["operator","supervisor"].includes(role), canManage: role => role === "supervisor" };
+export function incidentPermissions(user, item) {
+  const supervisor = user?.role === "supervisor";
+  const corrector = item?.corrector;
+  return {
+    assign: supervisor && ["open","assigned"].includes(item?.status),
+    correct: !!user?.actorId && roles.canCreate(user.role) && item?.status==="assigned" && item.assignee===user.actorId,
+    verify: supervisor && item?.status==="corrected" && typeof corrector==="string" && !!corrector && corrector!==user.actorId,
+    audit: ["supervisor","auditor"].includes(user?.role)
+  };
+}
 export class ApiError extends Error {
   constructor(status, data) {
     super(data?.error?.message || "El servicio no confirmó la operación.");
@@ -33,7 +43,7 @@ export function createClient(fetcher = fetch) {
     return data;
   }
   return { setToken, me: ()=>request("/me"), incidents: ()=>request("/incidents"),
-    sites:()=>request("/sites"), members:()=>request("/members"), send: command=>request(command.path, command), clear: ()=>setToken("") };
+    sites:()=>request("/sites"), members:()=>request("/members"), audit:id=>request("/incidents/"+encodeURIComponent(id)+"/audit"), send: command=>request(command.path, command), clear: ()=>setToken("") };
 }
 export function findingPayload({ siteId, category, priority, detectedAt }, id = crypto.randomUUID()) {
   if (!siteId.trim()) throw new Error("Ingresa la sede.");
@@ -45,6 +55,7 @@ export function findingPayload({ siteId, category, priority, detectedAt }, id = 
 export function aggregate(items) {
   return {open:items.filter(x=>x.status==="open").length,
     assigned:items.filter(x=>x.status==="assigned").length,
+    corrected:items.filter(x=>x.status==="corrected").length,
     closed:items.filter(x=>x.status==="closed").length,
     critical:items.filter(x=>x.priority==="critical"&&x.status!=="closed").length};
 }
@@ -62,9 +73,9 @@ export function createCommandState() {
   const valid = t => !!t && t === ticket;
   return {
     get snapshot() { return {busy:!!ticket, pending, fresh}; },
-    beginRead() {
+    beginRead(invalidate = true) {
       if (ticket) return null;
-      fresh = false;
+      if(invalidate) fresh = false;
       ticket = Object.freeze({kind:"read"});
       return ticket;
     },
