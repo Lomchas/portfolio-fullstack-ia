@@ -2,6 +2,12 @@
 
 Abre cada aplicación por HTTPS, espera el indicador de disponibilidad y añádela a la pantalla de inicio desde el navegador. Recarga sin red. Cada PWA tiene su propio manifiesto, caché y base IndexedDB. Las fotos y los registros son locales. Borrar los datos del navegador elimina el historial. No hay sincronización en la nube.
 
+## Respaldo y recuperación
+
+Las dos PWA descargan un **JSON privado versionado**, con historial completo y fotos comprimidas de Campo. Guarda el respaldo fuera del dispositivo; no está cifrado. En la misma aplicación, selecciona el archivo, valida y confirma restauración. La sustitución se conserva únicamente si completa una sola transacción de IndexedDB. Un archivo de la otra aplicación, IDs duplicados, operaciones inconsistentes o formato inválido se rechazan antes de escribir. Máximo 32 MB y 10.000 registros por respaldo; exporta regularmente.
+
+Las actualizaciones del service worker instaladas quedan pendientes hasta que cierres las pestañas antiguas; no dependas de la red para abrir el paquete de archivos ya almacenado. Comprueba el indicador de acceso offline, cierra y vuelve a abrir la PWA. No se trata de sincronización con otros dispositivos.
+
 ## Campo
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/campo/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/campo)
