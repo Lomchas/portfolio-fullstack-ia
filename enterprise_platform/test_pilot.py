@@ -139,6 +139,7 @@ class PilotTest(unittest.TestCase):
         d=self.finding(); key=str(uuid4())
         # Hold a connection so the committed WAL need not be checkpointed.
         source=open_db(self.db)
+        source.execute('SELECT count(*) FROM tenants').fetchone()
         self.report(d,key=key)
         self.assertTrue(Path(self.db+'-wal').is_file())
         backup=str(Path(self.temp.name)/'backup.sqlite')

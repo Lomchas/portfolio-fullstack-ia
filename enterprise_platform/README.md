@@ -37,7 +37,7 @@ Todos los endpoints salvo health requieren `Authorization: Bearer TOKEN`. Los co
 | POST /api/v1/findings/{id}/verify | {version,result:"corrected"} | 200 {incident} |
 | GET /api/v1/incidents/{id}/audit | supervisor/auditor | 200 {items:[event]} |
 
-Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, critical. detectedAt UTC ISO con Z (reloj de cliente no verificado; no se utiliza para autorización). Incident: id,siteId,category,priority,detectedAt,receivedAt (UTC independiente, inmutable y asignado por servidor),status(open/assigned/closed),assignee nullable,version,verifiedAt nullable. Auditoría: schemaVersion,eventId,tenantId,aggregateId,aggregateVersion,eventType,occurredAt UTC de servidor,correlationId,actorId,details mínimos. Errores: {error:{code,message,currentVersion?},correlationId}; 401 token ausente/incorrecto, 403 rol/segregación, 404 inexistente/ajeno, 409 conflicto, 413 límite 8 KiB, 415 MIME, 422 esquema, 503 fallo de almacenamiento. No se muestran trazas internas al cliente.
+Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, critical. detectedAt UTC ISO con Z (reloj de cliente no verificado; no se utiliza para autorización). Incident: id,siteId,category,priority,detectedAt,receivedAt (UTC independiente, inmutable y asignado por servidor),status(open/assigned/closed),assignee nullable,version,verifiedAt nullable. Auditoría: schemaVersion,eventId,tenantId,aggregateId,aggregateVersion,eventType,occurredAt UTC de servidor,correlationId,actorId,details mínimos. Errores: {error:{code,message,currentVersion?},correlationId}; 401 token ausente/incorrecto, 403 rol/segregación, 404 inexistente/ajeno, 409 conflicto, 413 límite 8 KiB, 415 MIME, 422 esquema, 503 fallo de almacenamiento. No se muestran trazas internas al cliente. Las peticiones con cabeceras de seguridad/encuadre duplicadas o transferencia chunked se rechazan; cuerpo truncado 400, espera de cuerpo agotada 408 (timeout de inactividad de 10 s), error inesperado 500. El registro local de fallos contiene sólo correlación, código HTTP y código fijo, sin URLs, cabeceras, identidad, cuerpos ni mensajes de excepción. No sustituye monitoreo ni protección contra abuso de conexiones de producción.
 
 ## Guion reproducible
 
@@ -57,7 +57,7 @@ Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, 
 ## Verificación
 
 ```sh
-python3 -m unittest -v test_pilot
+python3 -m unittest -v test_pilot test_http_hardening
 ```
 
 Ejecuta un servidor HTTP real en loopback, base SQLite temporal en disco, dos empresas/sedes, 100 reintentos concurrentes, recuperación tras reinicio, matriz de acceso y roles, verificación separada, conflictos de versiones e idempotencia, rechazo de JSON inválido, fallo de auditoría inyectado, fecha cliente futura vs recepción de servidor, migración desde v0, y backup/restore vía CLI de WAL activo con protección contra sobrescritura. El cambio, auditoría y comando confirmado están dentro de una transacción; ante fallo se revierte todo. SQLite impide cambios/borrados directos de la auditoría mediante triggers; un administrador de archivos puede modificar el esquema, **no es una garantía de inmutabilidad**.

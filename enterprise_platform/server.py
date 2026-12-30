@@ -2,10 +2,12 @@
 import argparse
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +17,7 @@ BASE = Path(__file__).resolve().parent
 API = '/api/v1'
 MAX_BODY = 8192
 MAX_LIST = 200
+LOG = logging.getLogger("enterprise.pilot")
 
 class Problem(Exception):
     def __init__(self,status,code,message,**fields):
@@ -114,7 +117,7 @@ def seed(path):
     """Empty DB only: generated bearer capabilities are synthetic local identities."""
     init(path)
     result={}
-    with open_db(path) as conn:
+    with closing(open_db(path)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         if conn.execute('SELECT 1 FROM tenants LIMIT 1').fetchone():
             raise RuntimeError('Database is not empty; use a new filename for a fresh seed.')
@@ -288,16 +291,36 @@ def read(conn,actor,path):
 
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
-        super().setup(); self.connection.settimeout(10)
+        super().setup(); self.connection.settimeout(self.server.request_timeout)
     def log_message(self,*args):
         pass # no tokens, request bodies or identifiers in access logs
+    def failure(self,correlation,status,code):
+        # Fixed event fields only: never raw URLs, exception messages, headers, payloads or identity data.
+        LOG.warning("pilot_http_failure correlation=%s status=%s code=%s",correlation,status,code)
+    def send_error(self,code,message=None,explain=None):
+        # Protocol/parser errors and unsupported methods must not echo attacker-controlled text.
+        self.close_connection=True
+        c=str(uuid4())
+        self.failure(c,code,'http_protocol_error')
+        self.reply(code,{'error':{'code':'http_protocol_error','message':'Invalid HTTP request'},'correlationId':c},c)
     def reply(self,status,body,correlation):
         raw=canonical(body).encode()
-        self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Correlation-Id',correlation); self.end_headers(); self.wfile.write(raw)
+        try:
+            self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Content-Length',str(len(raw))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-Correlation-Id',correlation); self.end_headers(); self.wfile.write(raw)
+        except OSError:
+            # A command may already be committed. Client retries must use its original idempotency key.
+            self.close_connection=True
+            self.failure(correlation,status,'response_disconnected')
+    def check_headers(self):
+        for header in ('Authorization','Content-Type','Content-Length','Idempotency-Key','Transfer-Encoding'):
+            if len(self.headers.get_all(header,[]))>1:
+                raise Problem(400,'duplicate_header','Duplicate request header')
+        if self.headers.get_all('Transfer-Encoding',[]):
+            raise Problem(400,'invalid_length','Transfer-Encoding is not supported')
     def body(self):
         if self.headers.get_content_type()!='application/json':
             raise Problem(415,'unsupported_media_type','Use application/json')
-        if self.headers.get('Transfer-Encoding') or not self.headers.get('Content-Length','').isdigit():
+        if not re.fullmatch(r'[0-9]+',self.headers.get('Content-Length','')):
             raise Problem(400,'invalid_length','Valid Content-Length required')
         length=self.headers['Content-Length']
         if len(length)>5: raise Problem(413,'payload_too_large','Body must be 1–8192 bytes')
@@ -312,7 +335,14 @@ class Handler(BaseHTTPRequestHandler):
             return d
         def reject_constant(_): raise ValueError('Non-finite number')
         try:
-            return json.loads(self.rfile.read(n),object_pairs_hook=unique,parse_constant=reject_constant)
+            raw=self.rfile.read(n)
+            if len(raw)!=n:
+                raise Problem(400,'truncated_body','Request body shorter than Content-Length')
+            return json.loads(raw,object_pairs_hook=unique,parse_constant=reject_constant)
+        except TimeoutError:
+            raise Problem(408,'request_timeout','Timed out reading request body')
+        except OSError:
+            raise Problem(400,'truncated_body','Could not read request body')
         except (ValueError,UnicodeError,RecursionError):
             raise Problem(400,'invalid_json','Invalid JSON')
     def static(self):
@@ -335,6 +365,7 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch(self):
         c=str(uuid4()); conn=None
         try:
+            self.check_headers()
             if self.command=='GET' and self.static(): return
             if self.path==API+'/health' and self.command=='GET':
                 self.reply(200,{'status':'local-pilot'},c); return
@@ -348,20 +379,43 @@ class Handler(BaseHTTPRequestHandler):
                 status,result=command(conn,actor,self.path,data,self.headers.get('Idempotency-Key'),c); conn.commit()
             self.reply(status,result,c)
         except Problem as e:
-            if conn: conn.rollback()
+            self.rollback(conn,c)
+            self.failure(c,e.status,e.error['code'])
             self.reply(e.status,{'error':e.error,'correlationId':c},c)
         except sqlite3.Error:
-            if conn: conn.rollback()
+            self.rollback(conn,c)
+            self.failure(c,503,'storage_error')
             self.reply(503,{'error':{'code':'storage_error','message':'Local storage unavailable'},'correlationId':c},c)
+        except OSError:
+            # Static response socket failure: do not try sending a second response.
+            self.rollback(conn,c)
+            self.close_connection=True
+            self.failure(c,500,'connection_error')
+        except Exception:
+            self.rollback(conn,c)
+            self.failure(c,500,'internal_error')
+            self.reply(500,{'error':{'code':'internal_error','message':'Unexpected local service error'},'correlationId':c},c)
         finally:
             if conn: conn.close()
+    def rollback(self,conn,correlation):
+        if conn:
+            try:
+                conn.rollback()
+            except sqlite3.Error:
+                self.failure(correlation,503,'rollback_error')
     do_GET=dispatch
     do_POST=dispatch
 
 
-def make_server(path,port=8090):
+class PilotHTTPServer(ThreadingHTTPServer):
+    def handle_error(self,request,client_address):
+        # Do not emit the standard traceback or client address on an uncaught transport error.
+        LOG.warning("pilot_http_failure correlation=%s status=500 code=transport_error",str(uuid4()))
+
+
+def make_server(path,port=8090,request_timeout=10):
     init(path)
-    server=ThreadingHTTPServer(('127.0.0.1',port),Handler); server.db_path=path
+    server=PilotHTTPServer(('127.0.0.1',port),Handler); server.db_path=path; server.request_timeout=request_timeout
     return server
 
 
