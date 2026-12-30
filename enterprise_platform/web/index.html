@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Campo · Guardia | Operaciones</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir al contenido</a>
+  <header class="brand"><div class="brand-mark" aria-hidden="true">CG</div><div><strong>Campo <span>↔</span> Guardia</strong><small>Control de operaciones</small></div><span class="pill pilot">Piloto local</span></header>
+  <main id="main">
+    <section class="login card" id="login-panel">
+      <p class="eyebrow">ACCESO · ENTORNO DE DESARROLLO</p><h1>Control de hallazgos, de principio a fin.</h1>
+      <p>Conecta con una sesión local de prueba. El token se conserva únicamente en memoria hasta que cierres la sesión o recargues la página.</p>
+      <form id="login-form"><label for="token">Token de acceso de la semilla local</label><input type="password" id="token" required autocomplete="off" spellcheck="false" minlength="1"><button>Entrar al panel</button></form>
+      <p class="help">No ingreses credenciales corporativas ni información real. Solicita el token de prueba mostrado por el servicio local.</p>
+    </section>
+    <section id="workspace" hidden>
+      <div class="topline"><div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>Seguimiento de hallazgos</h1><p id="identity"></p></div><div class="actions"><button id="refresh" class="secondary" type="button">Actualizar</button><button id="logout" class="secondary" type="button">Cerrar sesión</button></div></div>
+      <dl class="metrics" aria-label="Resumen del listado"><div class="card"><dt>Abiertos</dt><dd id="open-count">0</dd></div><div class="card"><dt>Asignados</dt><dd id="assigned-count">0</dd></div><div class="card"><dt>Verificados</dt><dd id="closed-count">0</dd></div><div class="card accent"><dt>Críticos abiertos</dt><dd id="critical-count">0</dd></div></dl>
+      <div class="layout">
+        <section class="card" id="create-panel" hidden>
+          <p class="eyebrow">CAMPO · REGISTRO</p><h2>Nuevo hallazgo</h2><p class="help">Registra la clasificación; no incluye fotos ni nombres.</p>
+          <form id="create-form">
+            <label for="site">ID de sede</label><input id="site" autocomplete="off" maxlength="128" placeholder="ID de la sede autorizada" list="site-options" required><datalist id="site-options"></datalist>
+            <label for="category">Categoría</label><select id="category"><option value="quality">Calidad</option><option value="safety">Seguridad</option><option value="logistics">Logística</option><option value="other">Otro</option></select>
+            <label for="priority">Prioridad</label><select id="priority"><option value="low">Baja</option><option value="medium" selected>Media</option><option value="high">Alta</option><option value="critical">Crítica</option></select>
+            <label for="detected">Fecha y hora de detección</label><input type="datetime-local" id="detected" required><p class="help">Hora de tu dispositivo. Se envía en UTC.</p>
+            <button>Registrar hallazgo</button>
+          </form>
+        </section>
+        <section class="card queue"><div class="queue-head"><div><p class="eyebrow">GUARDIA · BANDEJA</p><h2>Incidencias de tu empresa</h2><p class="help" id="queue-meta"></p></div><div><label for="filter">Estado</label><select id="filter"><option value="all">Todos</option><option value="open">Abiertos</option><option value="assigned">Asignados</option><option value="closed">Verificados</option></select></div></div>
+          <datalist id="member-options"></datalist><div id="incidents" class="incidents"></div>
+        </section>
+      </div>
+      <section id="pending" class="card pending" hidden><h2>Operación sin confirmación</h2><p id="pending-detail"></p><p class="help">La respuesta se perdió o el servicio no pudo confirmar. El reintento conserva el mismo ID y los datos enviados. Recargar la página elimina esta sesión; primero intenta recuperar la operación.</p><div class="actions"><button id="retry" type="button">Reintentar exactamente</button><button id="cancel-pending" class="secondary" type="button">Descartar y revisar listado</button></div></section>
+    </section>
+    <section id="notice" class="notice" aria-live="polite" role="status" hidden></section>
+  </main>
+  <footer>Datos sintéticos · Sin conexión a sistemas externos · Campo→Guardia, versión local</footer>
+</body>
+</html>
