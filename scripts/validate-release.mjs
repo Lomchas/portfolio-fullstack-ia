@@ -116,7 +116,9 @@ async function withServer(crm) {
     // Verify both the home page and a CRM page, in addition to lab/API smoke tests.
     for(const route of ['/','/leads']){const r=await fetch(origin+route,{signal:AbortSignal.timeout(3000)});if(r.status!==200) throw new Error(`${route}: HTTP ${r.status}`); await r.arrayBuffer();}
     record('crm-server','PASS',started,{log,origin});
-    await step('crm-smoke',process.execPath,['--test','tests/smoke.mjs'],crm,{DEMO_ORIGIN:origin},90000);
+    const smokeTests=['tests/smoke.mjs'];
+    if((await readdir(join(crm,'tests'))).includes('security-headers.test.mjs')) smokeTests.push('tests/security-headers.test.mjs');
+    await step('crm-smoke',process.execPath,['--test',...smokeTests],crm,{DEMO_ORIGIN:origin},90000);
   } catch(e) {record('crm-server','FAIL',started,{log,error:e.message});skip('crm-smoke','servidor no disponible');}
   finally {if(server){kill(server.child);await Promise.race([server.done,delay(2000)]);kill(server.child,true);await Promise.race([server.done,delay(2000)]);server=undefined;}}
 }
@@ -127,11 +129,13 @@ try {
   console.log(`SHA ${sha}${dirty?' (archivos trazados modificados; no reproduce un SHA limpio)':''} · Node ${process.version} · ${versions.stdout.trim()}\nEvidencia: ${output}`);
   await trackedCopy();
   const crm=join(work,'frontend_projects','01-crm-ventas-ia'), norte=join(work,'frontend_projects','02-norte'),pilot=join(work,'enterprise_platform');
-  const crmTests=(await readdir(join(crm,'tests'))).filter(f=>f.endsWith('.test.mjs')).sort().map(f=>`tests/${f}`);
+  const crmTests=(await readdir(join(crm,'tests'))).filter(f=>f.endsWith('.test.mjs')&&f!=='security-headers.test.mjs').sort().map(f=>`tests/${f}`);
   if(!crmTests.length) throw new Error('No hay pruebas unitarias CRM');
   await step('crm-unit',process.execPath,['--test',...crmTests],crm);
-  await step('pilot-python',python,['-m','unittest','-v','test_pilot.py'],pilot,{},180000);
-  await step('pilot-client',process.execPath,['--test','web/client.test.mjs'],pilot);
+  await step('pilot-python',python,['-m','unittest','discover','-v'],pilot,{},180000);
+  const pilotWebTests=(await readdir(join(pilot,'web'))).filter(f=>f.endsWith('.test.mjs')).sort().map(f=>`web/${f}`);
+  if(!pilotWebTests.length) record('pilot-client','FAIL',Date.now(),{error:'No hay pruebas web del piloto'});
+  else await step('pilot-client',process.execPath,['--test',...pilotWebTests],pilot);
   // Never execute package lifecycle installation scripts or invoke cloud workflows.
   const crmInstalled=await step('crm-install',npm,npmArgs,crm,{},600000);
   if(crmInstalled){
