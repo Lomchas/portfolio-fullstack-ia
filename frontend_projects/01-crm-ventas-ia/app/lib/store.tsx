@@ -1,10 +1,11 @@
 "use client";
-import { createContext, useContext, useEffect, useMemo, useReducer } from "react";
+import { createContext, useContext, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { Activity, AppSettings, Lead, Pipeline, Quote, User } from "./types";
 import { seedPipelines, seedSettings, seedUsers } from "./seed";
 import { seedLeads } from "./seed-leads";
 import { seedLeads2 } from "./seed-leads2";
 import { seedActivities, seedQuotes } from "./seed-misc";
+import { readCrmStorage, writeCrmStorage, serializeCrm, storedShape, shouldPersist } from "./persistence";
 
 export interface CrmState {
   users: User[];
@@ -32,8 +33,6 @@ type Action =
   | { type: "SET_SETTINGS"; settings: AppSettings }
   | { type: "RESET_DEMO" };
 
-const STORAGE_KEY = "crm-ia-v1";
-
 function initialState(): CrmState {
   return {
     users: seedUsers,
@@ -47,6 +46,7 @@ function initialState(): CrmState {
 }
 
 function sanitize(raw: unknown): CrmState | null {
+  if (!storedShape(raw)) return null;
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<CrmState>;
   if (!Array.isArray(r.leads) || !Array.isArray(r.pipelines) || !Array.isArray(r.users)) return null;
@@ -124,31 +124,100 @@ function reducer(state: CrmState, action: Action): CrmState {
 
 const CrmContext = createContext<{ state: CrmState; dispatch: React.Dispatch<Action> } | null>(null);
 
-export function CrmProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined as unknown as CrmState, initialState);
+type StorageStatus = "loading" | "ready" | "invalid" | "unavailable" | "write-error" | "conflict";
+function downloadLocal(data: string, name: string) {
+  const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const restored = raw ? sanitize(JSON.parse(raw)) : null;
-      dispatch({ type: "HYDRATE", state: restored ?? { ...initialState(), hydrated: true } });
-    } catch {
-      dispatch({ type: "HYDRATE", state: { ...initialState(), hydrated: true } });
-    }
+export function CrmProvider({ children }: { children: React.ReactNode }) {
+  const [state, rawDispatch] = useReducer(reducer, undefined as unknown as CrmState, initialState);
+  const [status, setStatus] = useState<StorageStatus>("loading");
+  const [hasOriginal, setHasOriginal] = useState(false);
+  const mode = useRef<StorageStatus>("loading");
+  const expected = useRef<string | null>(null);
+  const original = useRef<string | null>(null);
+  const baseline = useRef("");
+  const forceReset = useRef(false);
+  const setMode = useCallback((value: StorageStatus) => {
+    mode.current = value; setStatus(value);
   }, []);
 
   useEffect(() => {
-    if (!state.hydrated) return;
-    try {
-      const { hydrated: _h, ...toSave } = state;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
-    } catch {
-      /* storage lleno o bloqueado */
-    }
-  }, [state]);
+    let active = true;
+    // Read after mount, never during server rendering. Cancel the first StrictMode pass.
+    queueMicrotask(() => {
+      if (!active) return;
+      const fallback = {...initialState(), hydrated:true};
+      const result = readCrmStorage(() => localStorage, fallback, sanitize);
+      if (result.kind === "unavailable") setMode("unavailable");
+      else {
+        expected.current = result.raw; original.current = result.raw; setHasOriginal(result.raw !== null);
+        setMode(result.kind === "invalid" ? "invalid" : "ready");
+      }
+      baseline.current = serializeCrm(result.state);
+      rawDispatch({type:"HYDRATE",state:result.state});
+    });
+    return () => { active = false; };
+  }, [setMode]);
 
-  const value = useMemo(() => ({ state, dispatch }), [state]);
-  return <CrmContext.Provider value={value}>{children}</CrmContext.Provider>;
+  const persist = useCallback((next: CrmState, retry = false) => {
+    if (!next.hydrated) return;
+    const reset = forceReset.current;
+    const serialized = serializeCrm(next);
+    if (!shouldPersist(mode.current, reset, retry, serialized, baseline.current)) return;
+    forceReset.current = false;
+    const result = writeCrmStorage(() => localStorage, expected.current, serialized);
+    if (result.kind === "saved") {
+      expected.current = result.raw; original.current = result.raw; setHasOriginal(true);
+      baseline.current = serialized; setMode("ready");
+    } else if (result.kind === "conflict") {
+      // Preserve the newer on-disk value. The in-memory edits are still exportable.
+      original.current = result.raw; setHasOriginal(result.raw !== null); setMode("conflict");
+    } else setMode("write-error");
+  }, [setMode]);
+
+  useEffect(() => { persist(state); }, [state,persist]);
+  const dispatch = useCallback<React.Dispatch<Action>>(action => {
+    if (action.type === "RESET_DEMO") {
+      if (mode.current !== "ready") return; // Recovery must use explicit banner action.
+      forceReset.current = true;
+    } else if (action.type === "HYDRATE") return;
+    rawDispatch(action);
+  }, []);
+  const resetRecovery = () => {
+    if (!window.confirm("¿Reemplazar el almacenamiento local con datos de demostración? Descarga primero los datos originales si quieres conservarlos. Esta acción también descarta los cambios en memoria.")) return;
+    // Authorize replacing only the exact value we just read.
+    const result = readCrmStorage(() => localStorage, {...initialState(),hydrated:true}, sanitize);
+    if (result.kind === "unavailable") { setMode("unavailable"); return; }
+    expected.current = result.raw; original.current = result.raw; setHasOriginal(result.raw !== null);
+    forceReset.current = true; rawDispatch({type:"RESET_DEMO"});
+  };
+  const value = useMemo(() => ({ state, dispatch }), [state,dispatch]);
+  const message = status === "invalid"
+    ? "Los datos locales originales no se pudieron leer. No se han sustituido; esta vista usa datos de demostración y sus cambios no se guardan."
+    : status === "unavailable"
+      ? "No se pudo acceder al almacenamiento local. Los cambios sólo existen en esta sesión."
+      : status === "conflict"
+        ? "El almacenamiento cambió desde otra pestaña o aplicación. No se sobrescribieron los datos actuales; los cambios de esta sesión no están guardados."
+        : "No se pudo guardar (almacenamiento lleno o bloqueado). Tus cambios permanecen en esta sesión; descarga una copia o reintenta.";
+  return <CrmContext.Provider value={value}>
+    {status !== "ready" && status !== "loading" && <section role="alert" className="border-b border-amber-700 bg-amber-950 p-4 text-amber-100">
+      <p className="font-semibold">Almacenamiento local: cambios no guardados</p>
+      <p className="mt-1 text-sm">{message}</p>
+      <div className="mt-3 flex flex-wrap gap-2 text-sm">
+        {hasOriginal && <button type="button" className="rounded border border-amber-400 px-3 py-2" onClick={()=>downloadLocal(original.current!, "crm-datos-locales-originales.txt")}>Descargar original sin modificar</button>}
+        <button type="button" className="rounded border border-amber-400 px-3 py-2" onClick={()=>downloadLocal(serializeCrm(state), "crm-sesion-actual.json")}>Descargar sesión actual</button>
+        {status === "write-error" && <button type="button" className="rounded border border-amber-400 px-3 py-2" onClick={()=>persist(state,true)}>Reintentar guardado</button>}
+        <button type="button" className="rounded border border-amber-400 px-3 py-2" onClick={()=>{if(window.confirm("¿Volver a leer? Se perderán los cambios de esta sesión. Descárgalos primero si los necesitas."))window.location.reload();}}>Volver a leer</button>
+        <button type="button" className="rounded border border-amber-400 px-3 py-2" onClick={resetRecovery}>Reiniciar demo (reemplazar originales)</button>
+      </div>
+      <p className="mt-2 text-xs">Las descargas permanecen en tu dispositivo. Pueden contener información privada; no las compartas sin revisar.</p>
+    </section>}
+    {children}
+  </CrmContext.Provider>;
 }
 
 export function useCrm() {
