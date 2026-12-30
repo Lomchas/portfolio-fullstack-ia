@@ -49,6 +49,7 @@ test("conflict stays blocked until authoritative refresh and stale tickets canno
 // and fake HTTP responses, not layout, accessibility announcement, or native form validation.
 class Node {
   constructor(tag="div"){this.tagName=tag;this.value="";this.textContent="";this.hidden=false;this.disabled=false;this.events={};this.children=[];this.attrs={};}
+  get childElementCount(){return this.children.length;}
   append(...x){this.children.push(...x);}
   replaceChildren(...x){this.children=x;}
   addEventListener(name,fn){this.events[name]=fn;}
@@ -64,7 +65,7 @@ test("actual UI: double submit, uncertain retry, refresh failure, logout and acc
   const nodes=new Map(), get=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
   const formButton=get("create-form").querySelector("button");
   const globals={document:globalThis.document,fetch:globalThis.fetch,confirm:globalThis.confirm};
-  globalThis.document={getElementById:get,createElement:tag=>new Node(tag),querySelectorAll:s=>s===".metrics dd"?["open","assigned","closed","critical"].map(x=>get(x+"-count")):[formButton]};
+  globalThis.document={getElementById:get,createElement:tag=>new Node(tag),querySelectorAll:s=>s===".metrics dd"?["open","assigned","corrected","closed","critical"].map(x=>get(x+"-count")):[formButton]};
   globalThis.confirm=()=>true;
   let posts=[], rejectFirst, releaseLast, queueFail=false, holdLast=false, activeToken="fixture-token";
   globalThis.fetch=async(path,init)=>{
@@ -108,5 +109,71 @@ test("actual UI: double submit, uncertain retry, refresh failure, logout and acc
     releaseLast(response({incident:{id:"late",status:"open",version:1}},201));await turn();await turn();
     assert.equal(get("workspace").hidden,true);assert.equal(get("incidents").children.length,0);
     assert.equal(get("token").value,"");assert.equal(get("notice").textContent,"Sesión cerrada.");
+  }finally{Object.assign(globalThis,globals);}
+});
+
+test("UI actual: actor asignado declara, reintenta exactamente, supervisor distinto verifica; auditor lee",async()=>{
+  const nodes=new Map(), get=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
+  const traverse=(node,pred)=>[...(pred(node)?[node]:[]),...(node.children||[]).flatMap(n=>traverse(n,pred))];
+  const buttons=()=>traverse(get("incidents"),n=>n.tagName==="button");
+  const action=text=>buttons().find(n=>n.textContent===text);
+  const formButton=get("create-form").querySelector("button");
+  const globals={document:globalThis.document,fetch:globalThis.fetch,confirm:globalThis.confirm};
+  globalThis.document={getElementById:get,createElement:tag=>new Node(tag),querySelectorAll:s=>s===".metrics dd"?["open","assigned","corrected","closed","critical"].map(x=>get(x+"-count")):[formButton,...buttons()]};
+  globalThis.confirm=()=>true;
+  let item={id:"fixed-id",siteId:"dock-1",category:"quality",priority:"critical",status:"assigned",version:2,assignee:"operator"}, posts=[], auditReads=0, lost=true;
+  const events=[{eventType:"campo.hallazgo.corregido.v1",aggregateVersion:3,occurredAt:"2026-12-30T15:00:00Z",actorId:"operator"}];
+  globalThis.fetch=async(path,init)=>{
+    const actor=init.headers.get("Authorization").replace("Bearer ","");
+    const role=actor==="operator"?"operator":actor==="auditor"?"auditor":"supervisor";
+    if(path.endsWith("/me"))return response({actorId:actor,tenantId:"demo-a",role});
+    if(path.endsWith("/sites"))return response({items:["dock-1"]});
+    if(path.endsWith("/members"))return response({items:["operator","supervisor"]});
+    if(path.endsWith("/incidents"))return response({items:[item]});
+    if(path.endsWith("/audit")){auditReads++;return response({items:events});}
+    if(init.method==="POST"){
+      posts.push({path,key:init.headers.get("Idempotency-Key"),body:init.body,actor});
+      if(path.endsWith("/correct")){
+        assert.equal(actor,"operator");assert.deepEqual(JSON.parse(init.body),{version:2,result:"corrected"});
+        item={...item,status:"corrected",version:3,corrector:actor,correctedAt:"2026-12-30T15:00:00Z"};
+        if(lost){lost=false;throw Error("response lost after commit");}
+        return response({incident:item});
+      }
+      if(path.endsWith("/verify")){
+        assert.equal(actor,"supervisor");assert.deepEqual(JSON.parse(init.body),{version:3,result:"corrected"});
+        item={...item,status:"closed",version:4,verifiedAt:"2026-12-30T16:00:00Z"};
+        return response({incident:item});
+      }
+    }
+    throw Error("unexpected path "+path);
+  };
+  const login=async actor=>{get("token").value=actor;await get("login-form").fire("submit");};
+  const logout=()=>get("logout").click();
+  const settle=async()=>{await turn();await turn();};
+  try{
+    const clientSrc=await readFile(new URL("./client.mjs",import.meta.url),"utf8");
+    const appSrc=await readFile(new URL("./app.mjs",import.meta.url),"utf8");
+    const dataURL=src=>"data:text/javascript;base64,"+Buffer.from(src).toString("base64");
+    await import(dataURL(appSrc.replace('"./client.mjs"',JSON.stringify(dataURL(clientSrc)))+"\n// correction-flow"));
+    await login("supervisor");
+    assert.ok(action("Reasignar"));assert.equal(action("Verificar corrección"),undefined);assert.equal(action("Declarar corrección"),undefined);logout();
+    await login("operator");
+    assert.ok(action("Declarar corrección"));assert.equal(action("Verificar corrección"),undefined);
+    const stale=action("Declarar corrección");stale.click();stale.fire("click");await settle();
+    assert.equal(posts.length,1);assert.equal(get("pending").hidden,false);
+    get("retry").click();await settle();
+    assert.deepEqual(posts[0],posts[1]);assert.equal(get("corrected-count").textContent,1);
+    assert.equal(get("critical-count").textContent,1);assert.equal(action("Declarar corrección"),undefined);
+    assert.equal(action("Verificar corrección"),undefined);logout();
+    // Un supervisor que haya corregido por sí mismo no verifica.
+    item={...item,corrector:"supervisor"};await login("supervisor");assert.equal(action("Verificar corrección"),undefined);assert.equal(action("Reasignar"),undefined);logout();
+    item={...item,corrector:"operator"};await login("supervisor");assert.ok(action("Verificar corrección"));assert.equal(action("Reasignar"),undefined);
+    get("filter").value="corrected";get("filter").fire("change");assert.ok(action("Verificar corrección"));
+    action("Ver auditoría").click();await settle();assert.equal(auditReads,1);assert.equal(get("audit-panel").hidden,false);assert.equal(get("audit-events").children[0].children[0].textContent,"Corrección declarada");
+    action("Verificar corrección").click();await settle();assert.equal(posts.length,3);assert.equal(get("closed-count").textContent,1);assert.equal(get("corrected-count").textContent,0);
+    assert.equal(action("Verificar corrección"),undefined);logout();
+    assert.equal(get("audit-panel").hidden,true);assert.equal(get("audit-events").children.length,0);
+    await login("auditor");assert.ok(action("Ver auditoría"));assert.equal(action("Verificar corrección"),undefined);assert.equal(action("Reasignar"),undefined);
+    assert.equal(get("create-panel").hidden,true);
   }finally{Object.assign(globalThis,globals);}
 });

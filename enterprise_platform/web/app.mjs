@@ -1,7 +1,7 @@
-import {createClient, roles, ApiError, uncertain, newCommand, findingPayload, aggregate, sortIncidents, createCommandState} from "./client.mjs";
+import {createClient, roles, ApiError, uncertain, newCommand, findingPayload, aggregate, sortIncidents, incidentPermissions, createCommandState} from "./client.mjs";
 const $ = id => document.getElementById(id);
 const client = createClient();
-const labels = {quality:"Calidad",safety:"Seguridad",logistics:"Logística",other:"Otro",low:"Baja",medium:"Media",high:"Alta",critical:"Crítica",open:"Abierto",assigned:"Asignado",closed:"Verificado",operator:"Operador",supervisor:"Supervisor",viewer:"Lectura",auditor:"Auditor"};
+const labels = {quality:"Calidad",safety:"Seguridad",logistics:"Logística",other:"Otro",low:"Baja",medium:"Media",high:"Alta",critical:"Crítica",open:"Abierto",assigned:"Asignado",corrected:"Corregido · por verificar",closed:"Verificado",operator:"Operador",supervisor:"Supervisor",viewer:"Lectura",auditor:"Auditor"};
 const flow = createCommandState();
 let user, incidents = [], epoch = 0, truncated = false;
 const fmt = new Intl.DateTimeFormat("es-CO",{dateStyle:"medium",timeStyle:"short"});
@@ -28,24 +28,61 @@ function logout(message="Sesión cerrada.") {
   epoch++; client.clear();flow.reset();user=undefined;incidents=[];truncated=false;
   $("token").value=""; $("site").value=""; $("detected").value=localStamp();
   $("workspace").hidden=true; $("login-panel").hidden=false;
+  $("audit-panel").hidden=true;$("audit-events").replaceChildren();$("audit-title").textContent="Historial de auditoría";
   $("incidents").replaceChildren();$("site-options").replaceChildren();$("member-options").replaceChildren();$("identity").textContent="";$("pending-detail").textContent="";
   document.querySelectorAll(".metrics dd").forEach(node=>node.textContent="0");
   displayPending();notice(message);$("token").focus();
 }
 function isAuth(error) { return error instanceof ApiError && error.status===401; }
 function detail(label, value) { const box=el("div");box.append(el("dt",label),el("dd",value||"—"));return box; }
+function mayAct(item, action, cardEpoch) {
+  const current = incidents.find(x=>x.id===item.id);
+  const {busy,pending,fresh}=flow.snapshot;
+  if (cardEpoch!==epoch || !current || current.version!==item.version || busy || pending || !fresh || !incidentPermissions(user,current)[action]) {
+    notice("La operación ya no está disponible para esta revisión. Actualiza el listado.",true);
+    return false;
+  }
+  return true;
+}
+async function showAudit(item,cardEpoch) {
+  if (!mayAct(item,"audit",cardEpoch)) return;
+  const ticket=flow.beginRead(false);if(!ticket)return;
+  const before=epoch;displayPending();notice("");
+  $("audit-panel").hidden=true;$("audit-events").replaceChildren();
+  try {
+    const data=await client.audit(item.id);
+    if(before!==epoch)return;
+    if(!Array.isArray(data.items))throw new ApiError(502,{});
+    $("audit-title").textContent="Historial de auditoría · "+item.id;
+    const names={"campo.hallazgo.reportado.v1":"Registrado","guardia.incidencia.asignada.v1":"Asignado","campo.hallazgo.corregido.v1":"Corrección declarada","campo.hallazgo.verificado.v1":"Verificado"};
+    $("audit-events").replaceChildren(...data.items.map(e=>{
+      const row=el("li");
+      row.append(el("strong",names[e.eventType]||String(e.eventType||"Evento")),
+        el("p","Revisión "+(e.aggregateVersion??"—")+" · "+date(e.occurredAt)+" · Actor "+(e.actorId||"—")));
+      return row;
+    }));
+    $("audit-panel").hidden=false;$("audit-title").focus();
+    notice("Historial recuperado.");
+  } catch(error) {
+    if(before===epoch){if(isAuth(error))logout("Sesión vencida. Inicia sesión de nuevo.");else notice(errorMessage(error),true);}
+  } finally {if(before===epoch)finish(ticket);}
+}
 function card(item) {
+  const cardEpoch=epoch;
   const root=el("article",undefined,"incident"), top=el("div",undefined,"incident-top");
   const title=el("h3",labels[item.category]||item.category);
   const badges=el("div",undefined,"badges");
-  badges.append(el("span",labels[item.status]||item.status,"pill status-"+(["open","assigned","closed"].includes(item.status)?item.status:"open")));
+  badges.append(el("span",labels[item.status]||item.status,"pill status-"+(["open","assigned","corrected","closed"].includes(item.status)?item.status:"open")));
   badges.append(el("span",labels[item.priority]||item.priority,"pill priority-"+(["low","medium","high","critical"].includes(item.priority)?item.priority:"medium")));
   top.append(title,badges);root.append(top,el("p","ID "+item.id,"incident-id"));
   const dl=el("dl");
   dl.append(detail("Sede",item.siteId),detail("Detección",date(item.detectedAt)),detail("Responsable",item.assignee),detail("Revisión",String(item.version)));
+  if(item.receivedAt) dl.append(detail("Recibido por servidor",date(item.receivedAt)));
+  if(item.correctedAt || item.corrector) dl.append(detail("Declaró corrección",item.corrector),detail("Corrección",date(item.correctedAt)));
   if(item.verifiedAt) dl.append(detail("Verificación",date(item.verifiedAt)));
   root.append(dl);
-  if(roles.canManage(user.role) && item.status!=="closed") {
+  const permissions=incidentPermissions(user,item);
+  if(permissions.assign) {
     const form=el("form",undefined,"assign-form"), label=el("label","ID del responsable"), input=el("input");
     input.required=true;input.maxLength=128;input.value=item.assignee||"";input.placeholder="Actor autorizado";
     input.autocomplete="off";input.setAttribute("list","member-options");label.append(input);
@@ -53,16 +90,26 @@ function card(item) {
     form.append(label,submit);
     form.addEventListener("submit",event=>{
       event.preventDefault();
+      if(!mayAct(item,"assign",cardEpoch))return;
       const assignee=input.value.trim();
       if (!assignee) {notice("Ingresa el ID de un responsable autorizado.",true);return;}
       execute(newCommand("/incidents/"+encodeURIComponent(item.id)+"/assign",{version:item.version,assignee}),"Asignar hallazgo "+item.id);
     });
-    if(item.status==="assigned" && item.assignee!==user.actorId) form.append(btn("Verificar corrección","secondary",()=>{
-      if(confirm("¿Confirmas que el hallazgo fue corregido y revisado?")) execute(newCommand("/findings/"+encodeURIComponent(item.id)+"/verify",{version:item.version,result:"corrected"}),"Verificar hallazgo "+item.id);
-    }));
-    if(item.status==="assigned" && item.assignee===user.actorId) root.append(el("p","Otra persona supervisora debe verificar esta corrección.","help"));
     root.append(form);
   }
+  const actions=el("div",undefined,"actions incident-actions");
+  if(permissions.correct) actions.append(btn("Declarar corrección","secondary",()=>{
+    if(mayAct(item,"correct",cardEpoch) && confirm("¿Confirmas que realizaste la corrección? Un supervisor distinto deberá verificarla."))
+      execute(newCommand("/findings/"+encodeURIComponent(item.id)+"/correct",{version:item.version,result:"corrected"}),"Declarar corrección "+item.id);
+  }));
+  if(permissions.verify) actions.append(btn("Verificar corrección","secondary",()=>{
+    if(mayAct(item,"verify",cardEpoch) && confirm("¿Confirmas que revisaste y validaste la corrección declarada?"))
+      execute(newCommand("/findings/"+encodeURIComponent(item.id)+"/verify",{version:item.version,result:"corrected"}),"Verificar hallazgo "+item.id);
+  }));
+  if(item.status==="corrected" && item.corrector===user.actorId)
+    root.append(el("p","Pendiente de verificación por un supervisor distinto de quien corrigió.","help"));
+  if(permissions.audit) actions.append(btn("Ver auditoría","secondary",()=>showAudit(item,cardEpoch)));
+  if(actions.childElementCount)root.append(actions);
   return root;
 }
 function render() {
@@ -157,4 +204,5 @@ $("cancel-pending").addEventListener("click",()=>{
   const {pending,busy}=flow.snapshot;if(!pending||busy||!confirm("¿Descartar el reintento? La operación podría haber sido registrada. Consulta el listado antes de reenviar."))return;
   if(flow.discard()) {displayPending();$("refresh").click();}
 });
+$("audit-close").addEventListener("click",()=>{$("audit-panel").hidden=true;$("audit-events").replaceChildren();$("refresh").focus();});
 displayPending();$("token").focus();
