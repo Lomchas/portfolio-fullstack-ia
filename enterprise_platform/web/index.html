@@ -19,7 +19,7 @@
     </section>
     <section id="workspace" hidden>
       <div class="topline"><div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>Seguimiento de hallazgos</h1><p id="identity"></p></div><div class="actions"><button id="refresh" class="secondary" type="button">Actualizar</button><button id="logout" class="secondary" type="button">Cerrar sesión</button></div></div>
-      <dl class="metrics" aria-label="Resumen del listado"><div class="card"><dt>Abiertos</dt><dd id="open-count">0</dd></div><div class="card"><dt>Asignados</dt><dd id="assigned-count">0</dd></div><div class="card"><dt>Verificados</dt><dd id="closed-count">0</dd></div><div class="card accent"><dt>Críticos abiertos</dt><dd id="critical-count">0</dd></div></dl>
+      <dl class="metrics" aria-label="Resumen del listado"><div class="card"><dt>Abiertos</dt><dd id="open-count">0</dd></div><div class="card"><dt>Asignados</dt><dd id="assigned-count">0</dd></div><div class="card"><dt>Por verificar</dt><dd id="corrected-count">0</dd></div><div class="card"><dt>Verificados</dt><dd id="closed-count">0</dd></div><div class="card accent"><dt>Críticos abiertos</dt><dd id="critical-count">0</dd></div></dl>
       <div class="layout">
         <section class="card" id="create-panel" hidden>
           <p class="eyebrow">CAMPO · REGISTRO</p><h2>Nuevo hallazgo</h2><p class="help">Registra la clasificación; no incluye fotos ni nombres.</p>
@@ -31,10 +31,11 @@
             <button>Registrar hallazgo</button>
           </form>
         </section>
-        <section class="card queue"><div class="queue-head"><div><p class="eyebrow">GUARDIA · BANDEJA</p><h2>Incidencias de tu empresa</h2><p class="help" id="queue-meta"></p></div><div><label for="filter">Estado</label><select id="filter"><option value="all">Todos</option><option value="open">Abiertos</option><option value="assigned">Asignados</option><option value="closed">Verificados</option></select></div></div>
+        <section class="card queue"><div class="queue-head"><div><p class="eyebrow">GUARDIA · BANDEJA</p><h2>Incidencias de tu empresa</h2><p class="help" id="queue-meta"></p></div><div><label for="filter">Estado</label><select id="filter"><option value="all">Todos</option><option value="open">Abiertos</option><option value="assigned">Asignados</option><option value="corrected">Corregidos · por verificar</option><option value="closed">Verificados</option></select></div></div>
           <datalist id="member-options"></datalist><div id="incidents" class="incidents"></div>
         </section>
       </div>
+      <section id="audit-panel" class="card audit-panel" aria-labelledby="audit-title" hidden><div class="bar"><h2 id="audit-title" tabindex="-1">Historial de auditoría</h2><button id="audit-close" type="button" class="secondary">Cerrar historial</button></div><p class="help">Eventos registrados por el servidor. Consulta de solo lectura.</p><ol id="audit-events"></ol></section>
       <section id="pending" class="card pending" hidden><h2>Operación sin confirmación</h2><p id="pending-detail"></p><p class="help">La respuesta se perdió o el servicio no pudo confirmar. El reintento conserva el mismo ID y los datos enviados. Recargar la página elimina esta sesión; primero intenta recuperar la operación.</p><div class="actions"><button id="retry" type="button">Reintentar exactamente</button><button id="cancel-pending" class="secondary" type="button">Descartar y revisar listado</button></div></section>
     </section>
     <section id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></section>
