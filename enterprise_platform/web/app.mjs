@@ -1,9 +1,16 @@
-import {createClient, roles, ApiError, uncertain, newCommand, findingPayload, aggregate, sortIncidents, incidentPermissions, createCommandState} from "./client.mjs";
+import {createClient, roles, ApiError, uncertain, newCommand, findingPayload, readIncidentPage, incidentPermissions, createCommandState} from "./client.mjs";
 const $ = id => document.getElementById(id);
 const client = createClient();
 const labels = {quality:"Calidad",safety:"Seguridad",logistics:"Logística",other:"Otro",low:"Baja",medium:"Media",high:"Alta",critical:"Crítica",open:"Abierto",assigned:"Asignado",corrected:"Corregido · por verificar",closed:"Verificado",operator:"Operador",supervisor:"Supervisor",viewer:"Lectura",auditor:"Auditor"};
 const flow = createCommandState();
-let user, incidents = [], epoch = 0, truncated = false;
+let user, incidents = [], epoch = 0, queueRevision = 0, page = 1, nextCursor = null, totals = null;
+const pageSize = 50;
+const filterIds = ["filter","filter-site","filter-priority","filter-category"];
+function selectedFilters() {
+  return {limit:pageSize,status:$("filter").value||"all",siteId:$("filter-site").value,
+    priority:$("filter-priority").value,category:$("filter-category").value};
+}
+function resetFilters() { $("filter").value="all"; for(const id of filterIds.slice(1)) $(id).value=""; }
 const fmt = new Intl.DateTimeFormat("es-CO",{dateStyle:"medium",timeStyle:"short"});
 function date(value) { if (!value) return "—"; const d = new Date(value); return Number.isFinite(d.valueOf()) ? fmt.format(d) : "—"; }
 function localStamp(d = new Date()) { return new Date(d.valueOf()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
@@ -21,31 +28,37 @@ function displayPending() {
   // Prevent separate operations while an uncertain operation is pending.
   document.querySelectorAll("#create-form button,#incidents button").forEach(b=>b.disabled=busy||!!pending||!fresh);
   $("retry").disabled=busy||!pending; $("cancel-pending").disabled=busy||!pending;
-  $("refresh").disabled=busy; $("login-form").querySelector("button").disabled=busy;
+  for(const id of filterIds) $(id).disabled=busy||!!pending;
+  $("next-page").disabled=busy||!!pending||!fresh||!nextCursor;
+  $("first-page").disabled=busy||!!pending||page===1;
+  $("queue-stale").hidden=fresh;
+  for(const key of ["open","assigned","corrected","closed","critical"])
+    $(key+"-count").textContent=fresh?(totals?.[key==="critical"?"criticalActive":key]??"—"):"—";
+  $("refresh").disabled=busy||!!pending; $("login-form").querySelector("button").disabled=busy;
 }
 function finish(ticket) { flow.finish(ticket);displayPending(); }
 function logout(message="Sesión cerrada.") {
-  epoch++; client.clear();flow.reset();user=undefined;incidents=[];truncated=false;
+  epoch++; client.clear();flow.reset();user=undefined;incidents=[];totals=null;page=1;nextCursor=null;queueRevision++;resetFilters();
   $("token").value=""; $("site").value=""; $("detected").value=localStamp();
   $("workspace").hidden=true; $("login-panel").hidden=false;
   $("audit-panel").hidden=true;$("audit-events").replaceChildren();$("audit-title").textContent="Historial de auditoría";
   $("incidents").replaceChildren();$("site-options").replaceChildren();$("member-options").replaceChildren();$("identity").textContent="";$("pending-detail").textContent="";
-  document.querySelectorAll(".metrics dd").forEach(node=>node.textContent="0");
+  document.querySelectorAll(".metrics dd").forEach(node=>node.textContent="—");
   displayPending();notice(message);$("token").focus();
 }
 function isAuth(error) { return error instanceof ApiError && error.status===401; }
 function detail(label, value) { const box=el("div");box.append(el("dt",label),el("dd",value||"—"));return box; }
-function mayAct(item, action, cardEpoch) {
+function mayAct(item, action, cardEpoch, revision) {
   const current = incidents.find(x=>x.id===item.id);
   const {busy,pending,fresh}=flow.snapshot;
-  if (cardEpoch!==epoch || !current || current.version!==item.version || busy || pending || !fresh || !incidentPermissions(user,current)[action]) {
+  if (cardEpoch!==epoch || revision!==queueRevision || !current || current.version!==item.version || busy || pending || !fresh || !incidentPermissions(user,current)[action]) {
     notice("La operación ya no está disponible para esta revisión. Actualiza el listado.",true);
     return false;
   }
   return true;
 }
-async function showAudit(item,cardEpoch) {
-  if (!mayAct(item,"audit",cardEpoch)) return;
+async function showAudit(item,cardEpoch,revision) {
+  if (!mayAct(item,"audit",cardEpoch,revision)) return;
   const ticket=flow.beginRead(false);if(!ticket)return;
   const before=epoch;displayPending();notice("");
   $("audit-panel").hidden=true;$("audit-events").replaceChildren();
@@ -68,7 +81,7 @@ async function showAudit(item,cardEpoch) {
   } finally {if(before===epoch)finish(ticket);}
 }
 function card(item) {
-  const cardEpoch=epoch;
+  const cardEpoch=epoch, revision=queueRevision;
   const root=el("article",undefined,"incident"), top=el("div",undefined,"incident-top");
   const title=el("h3",labels[item.category]||item.category);
   const badges=el("div",undefined,"badges");
@@ -90,7 +103,7 @@ function card(item) {
     form.append(label,submit);
     form.addEventListener("submit",event=>{
       event.preventDefault();
-      if(!mayAct(item,"assign",cardEpoch))return;
+      if(!mayAct(item,"assign",cardEpoch,revision))return;
       const assignee=input.value.trim();
       if (!assignee) {notice("Ingresa el ID de un responsable autorizado.",true);return;}
       execute(newCommand("/incidents/"+encodeURIComponent(item.id)+"/assign",{version:item.version,assignee}),"Asignar hallazgo "+item.id);
@@ -99,41 +112,59 @@ function card(item) {
   }
   const actions=el("div",undefined,"actions incident-actions");
   if(permissions.correct) actions.append(btn("Declarar corrección","secondary",()=>{
-    if(mayAct(item,"correct",cardEpoch) && confirm("¿Confirmas que realizaste la corrección? Un supervisor distinto deberá verificarla."))
+    if(mayAct(item,"correct",cardEpoch,revision) && confirm("¿Confirmas que realizaste la corrección? Un supervisor distinto deberá verificarla."))
       execute(newCommand("/findings/"+encodeURIComponent(item.id)+"/correct",{version:item.version,result:"corrected"}),"Declarar corrección "+item.id);
   }));
   if(permissions.verify) actions.append(btn("Verificar corrección","secondary",()=>{
-    if(mayAct(item,"verify",cardEpoch) && confirm("¿Confirmas que revisaste y validaste la corrección declarada?"))
+    if(mayAct(item,"verify",cardEpoch,revision) && confirm("¿Confirmas que revisaste y validaste la corrección declarada?"))
       execute(newCommand("/findings/"+encodeURIComponent(item.id)+"/verify",{version:item.version,result:"corrected"}),"Verificar hallazgo "+item.id);
   }));
   if(item.status==="corrected" && item.corrector===user.actorId)
     root.append(el("p","Pendiente de verificación por un supervisor distinto de quien corrigió.","help"));
-  if(permissions.audit) actions.append(btn("Ver auditoría","secondary",()=>showAudit(item,cardEpoch)));
+  if(permissions.audit) actions.append(btn("Ver auditoría","secondary",()=>showAudit(item,cardEpoch,revision)));
   if(actions.childElementCount)root.append(actions);
   return root;
 }
 function render() {
   if (!user) return;
-  const totals=aggregate(incidents);
-  for(const key of Object.keys(totals)) $(key+"-count").textContent=totals[key];
-  const filter=$("filter").value;
-  const visible=sortIncidents(incidents).filter(x=>filter==="all"||x.status===filter);
-  $("queue-meta").textContent=visible.length+" de "+incidents.length+" registros · críticos primero"+(truncated?" · listado limitado a 200; los totales sólo reflejan registros visibles.":"");
-  $("incidents").replaceChildren(...(visible.length ? visible.map(card) : [el("p","No hay incidencias para este filtro.","empty")]));
+  $("queue-meta").textContent=totals
+    ? "Página "+page+" · "+incidents.length+" mostradas · "+totals.total+" coincidencias autorizadas · orden del servidor"
+    : "Esperando una consulta del servidor.";
+  $("incidents").replaceChildren(...(incidents.length ? incidents.map(card) : [el("p",totals?(totals.total?"No hay más incidencias en esta página. Vuelve a la primera.":"No hay incidencias para este filtro."):"Sin listado actualizado.","empty")]));
   displayPending();
 }
-async function refresh(sessionEpoch, ticket) {
-  const data=await client.incidents();
-  if(sessionEpoch !== epoch) return;
-  if(!Array.isArray(data.items)) throw new ApiError(502,{});
-  incidents=data.items;truncated=Boolean(data.truncated);flow.refreshed(ticket);render();
-}
-function upsert(incident) {
-  if (!incident?.id) return;
-  const existing=incidents.findIndex(x=>x.id===incident.id);
-  if(existing===-1) incidents.push(incident);
-  else if(Number(incident.version)>=Number(incidents[existing].version)) incidents[existing]=incident;
+function clearPage() {
+  incidents=[];totals=null;nextCursor=null;page=1;queueRevision++;
+  $("audit-panel").hidden=true;$("audit-events").replaceChildren();
   render();
+}
+async function refresh(sessionEpoch, ticket, cursor=null, targetPage=1) {
+  const data=readIncidentPage(await client.incidents({...selectedFilters(),cursor}));
+  if(sessionEpoch !== epoch) return;
+  incidents=data.items;totals=data.totals;nextCursor=data.nextCursor;page=targetPage;queueRevision++;
+  $("audit-panel").hidden=true;$("audit-events").replaceChildren();
+  flow.refreshed(ticket);render();
+}
+async function loadPage(cursor=null,targetPage=1) {
+  if(!user||flow.snapshot.pending)return;
+  const ticket=flow.beginRead();if(!ticket)return;const before=epoch;displayPending();
+  if(!cursor)clearPage();
+  try {
+    await refresh(before,ticket,cursor,targetPage);
+    if(before===epoch)notice("Listado actualizado.");
+  } catch(e) {
+    if(before!==epoch)return;
+    if(isAuth(e))logout("Sesión vencida. Inicia sesión de nuevo.");
+    else if(cursor && e instanceof ApiError && [400,409].includes(e.status)) {
+      clearPage();
+      try {
+        await refresh(before,ticket);
+        if(before===epoch)notice("El cursor dejó de ser válido. Se recuperó la primera página; revisa los datos.",true);
+      } catch(recovery) {
+        if(before===epoch){if(isAuth(recovery))logout("Sesión vencida. Inicia sesión de nuevo.");else notice("No se pudo recuperar el listado. Pulsa Actualizar. "+errorMessage(recovery),true);}
+      }
+    } else notice(errorMessage(e)+" Pulsa Actualizar.",true);
+  } finally {if(before===epoch)finish(ticket);}
 }
 async function execute(command,label) {
   if (!user) return;
@@ -143,7 +174,7 @@ async function execute(command,label) {
     const result=await client.send(command);
     if(before!==epoch) return;
     if(!result.incident?.id) throw new ApiError(502,{});
-    flow.confirmed(ticket);upsert(result.incident);
+    flow.confirmed(ticket);clearPage();
     if(command.path==="/findings") { $("detected").value=localStamp(); }
     notice("Operación confirmada: "+label+".");
     try {await refresh(before,ticket);} catch(error) {if(before===epoch) {if(isAuth(error)) logout("Sesión vencida. Inicia sesión de nuevo.");else notice("Operación confirmada, pero no se pudo actualizar el listado. Pulsa Actualizar.",true);}}
@@ -155,7 +186,7 @@ async function execute(command,label) {
     } else {
       flow.rejected(ticket);notice(errorMessage(error)+"\nPulsa Actualizar antes de volver a enviar.",true);
       if(error.status===409 || error.status===412) {
-        try {await refresh(before,ticket);if(before===epoch)notice("La revisión cambió o el comando no es válido. Se actualizó el listado; revisa antes de volver a enviar.\n"+errorMessage(error),true);}
+        try {clearPage();await refresh(before,ticket);if(before===epoch)notice("La revisión cambió o el comando no es válido. Se actualizó el listado; revisa antes de volver a enviar.\n"+errorMessage(error),true);}
         catch(e) {if(before===epoch){if(isAuth(e))logout("Sesión vencida. Inicia sesión de nuevo.");else notice("No se pudo recuperar la revisión. Pulsa Actualizar antes de intentar de nuevo.\n"+errorMessage(error),true);}}
       }
     }
@@ -177,7 +208,7 @@ $("login-form").addEventListener("submit",async event=>{
     }
     $("identity").textContent="Empresa "+identity.tenantId+" · "+(labels[identity.role]||identity.role)+" · Actor "+identity.actorId;
     $("create-panel").hidden=!roles.canCreate(identity.role);$("login-panel").hidden=true;$("workspace").hidden=false;
-    $("detected").value=localStamp();$("filter").value="all";render();await refresh(before,ticket);if(before===epoch)notice("Sesión local iniciada.");
+    $("detected").value=localStamp();resetFilters();render();await refresh(before,ticket);if(before===epoch)notice("Sesión local iniciada.");
   } catch(error) {
     if(before===epoch) {
       if(user&&!isAuth(error))notice("Sesión iniciada, pero no se pudieron cargar incidencias. Pulsa Actualizar.",true);
@@ -186,12 +217,10 @@ $("login-form").addEventListener("submit",async event=>{
   } finally {if(before===epoch)finish(ticket);}
 });
 $("logout").addEventListener("click",()=>{const {pending,busy}=flow.snapshot;if(!(pending||busy)||confirm("¿Cerrar sesión sin recuperar la operación? Revisa el listado al volver."))logout();});
-$("refresh").addEventListener("click",async()=>{
-  if(!user)return;const ticket=flow.beginRead();if(!ticket)return;const before=epoch;displayPending();
-  try {await refresh(before,ticket);if(before===epoch)notice("Listado actualizado.");} catch(e) {if(before===epoch){if(isAuth(e))logout("Sesión vencida. Inicia sesión de nuevo.");else notice(errorMessage(e),true);}}
-  finally {if(before===epoch)finish(ticket);}
-});
-$("filter").addEventListener("change",render);
+$("refresh").addEventListener("click",()=>loadPage());
+$("first-page").addEventListener("click",()=>loadPage());
+$("next-page").addEventListener("click",()=>{if(nextCursor&&flow.snapshot.fresh)return loadPage(nextCursor,page+1);});
+for(const id of filterIds) $(id).addEventListener("change",()=>loadPage());
 $("create-form").addEventListener("submit",event=>{
   event.preventDefault();const {busy,pending,fresh}=flow.snapshot;if(!user||!roles.canCreate(user.role)||busy||pending||!fresh)return;
   try {
