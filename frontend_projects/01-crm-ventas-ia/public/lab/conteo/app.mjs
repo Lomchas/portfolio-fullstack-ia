@@ -1,6 +1,7 @@
+import { backupControls } from "../mobile-backup.mjs";
 import { readFile } from "../csv.mjs";
 import { offline, database } from "../offline.mjs";
-import { $, shell, run, esc, csv, card, message, table } from "../shared.mjs";
+import { $, shell, run, esc, csv, card, message, table, download } from "../shared.mjs";
 offlineSetup();
 function offlineSetup() {
   shell(
@@ -18,16 +19,23 @@ const seed = [
 let records = [],
   catalog,
   events;
+let busy = false;
+const exclusive = fn => async (...args) => {
+  if (busy) throw Error("Espera a que termine la operación actual.");
+  busy = true;
+  try { return await fn(...args); } finally { busy = false; }
+};
 $("#app").innerHTML =
   '<div class="metrics"></div><div class="grid"><div><section class="panel"><h2>Entrada de conteo</h2><form id="count"><label>Código<input name="code" required maxlength="40" list="codes" autocomplete="off" placeholder="Ej. 77001"></label><datalist id="codes"></datalist><label>Unidades encontradas<input type="number" inputmode="numeric" name="qty" required value="1" min="0" max="99999"></label><button>Sumar al conteo</button></form><div class="bar"><button class="secondary" id="camera">Leer con cámara</button><button class="secondary" id="undo">Deshacer último</button></div><video muted playsinline hidden style="width:100%"></video><p>Un conteo de cero confirma una ausencia. Toca un código en la tabla para seleccionarlo.</p></section><details style="margin-top:12px"><summary>Agregar referencia</summary><form id="new"><label>Código<input name="code" maxlength="40" required></label><label>Nombre<input required maxlength="54" name="product"></label><label>Existencia esperada<input name="qty" type="number" min="0" max="999999" required></label><button>Agregar al catálogo</button></form></details></div><section class="panel"><div class="bar"><h2>Inventario físico</h2><button id="out" class="secondary">CSV</button></div><div class="track"><i></i></div><div id="items"></div><button id="close">Revisar y cerrar</button><p>Desmarca el conteo ciego para revisar diferencias, corregir cantidades o exportar. El cierre inicia otro conteo con los mismos saldos esperados.</p><div id="history"></div></section></div>';
 $(".grid").insertAdjacentHTML(
   "beforebegin",
   `<section class="panel"><div class="bar"><h2 id="warehouse"></h2><label><input id="blind" type="checkbox" checked> Conteo ciego</label><button id="template" class="secondary">Plantilla CSV</button></div><details><summary>Configurar sede e importar catálogo</summary><form id="setup"><label>Sede<input required name="site" maxlength="48"></label><label>Catálogo CSV · codigo, producto, esperado<input type="file" required accept=".csv"></label><p>Importa antes de contar. El catálogo nuevo sustituye las referencias de ejemplo y conserva los cierres anteriores.</p><button>Usar catálogo</button></form></details></section>`,
 );
+backupControls("conteo",db,render,run,message,download,exclusive);
 $("#template").onclick = () =>
   csv("catalogo", [["codigo", "producto", "esperado"], ...seed]);
 $("#blind").onchange = run(render);
-$("#setup").onsubmit = run(async (e) => {
+$("#setup").onsubmit = run(exclusive(async (e) => {
   const f = new FormData(e.target),
     site = f.get("site").trim();
   const { headers, rows } = await readFile(
@@ -53,7 +61,7 @@ $("#setup").onsubmit = run(async (e) => {
   await save("catalog", { site, items: rows.map(([c, n, q]) => [c, n, +q]) });
   e.target.reset();
   message("Catálogo importado");
-});
+}));
 let site;
 const field = $("#count input");
 const titles = ["Código", "Producto", "Esperado", "Real", "Diferencia"];
@@ -109,7 +117,7 @@ async function render() {
         const btn = document.createElement("button");
         btn.className = "secondary";
         btn.textContent = "Recontar";
-        btn.onclick = run(async () => {
+        btn.onclick = run(exclusive(async () => {
           const x = prompt(
             "Conteo de verificación para " +
               rows[i][1] +
@@ -122,7 +130,7 @@ async function render() {
             qty: Number(x) - rows[i][3],
             type: "recount",
           });
-        });
+        }));
         tr.lastChild.append(" ", btn);
       }
     });
@@ -178,38 +186,45 @@ async function save(kind, item) {
   await db.add({
     id: crypto.randomUUID(),
     kind,
-    time: Date.now(),
+    time: Math.max(Date.now(), (records.at(-1)?.time ?? 0) + 1),
     ...item,
   });
   await render();
 }
-$("#count").onsubmit = run(async (e) => {
+$("#count").onsubmit = run(exclusive(async (e) => {
   const code = field.value.trim();
   if (!catalog.some((c) => c[0] === code))
     throw Error("Código desconocido. Agrega la referencia primero.");
   const qty = +new FormData(e.target).get("qty");
+  const current = data().find(r=>r[0]===code)?.[3];
+  if (!Number.isSafeInteger(qty) || qty<0 || qty>99999 || (typeof current==="number" ? current : 0)+qty>999999)
+    throw Error("Ingresa unidades enteras entre 0 y 99.999, sin superar 999.999 de total.");
   await save("add", { qty, code });
   e.target.reset();
   field.focus();
   message(code + " · " + qty + " unidades registradas");
-});
-$("#new").onsubmit = run(async (e) => {
+}));
+$("#new").onsubmit = run(exclusive(async (e) => {
   const f = new FormData(e.target),
     code = f.get("code").trim(),
     name = f.get("product").trim();
   if (!name || !code || catalog.some((c) => c[0] === code))
     throw Error("Revisa el nombre y el código único.");
-  await save("sku", { name, code, qty: +f.get("qty") });
+  const qty = +f.get("qty");
+  if (catalog.length >= 500 || !Number.isSafeInteger(qty) || qty < 0 || qty>999999) throw Error("Máximo 500 referencias; existencia entera de 0 a 999.999.");
+  await save("sku", { name, code, qty });
   e.target.reset();
   field.value = code;
   field.focus();
-});
-$("#undo").onclick = run(async () => {
+}));
+$("#undo").onclick = run(exclusive(async () => {
+  if (!events.length) return;
   await db.remove(events.at(-1).id);
   await render();
-});
+}));
 $("#out").onclick = () => csv("conteo", [titles, ...data()]);
-$("#close").onclick = run(async () => {
+$("#close").onclick = run(exclusive(async () => {
+  if (!catalog.length || data().some(r => typeof r[3] !== "number")) throw Error("Termina todas las referencias antes de cerrar.");
   if ($("#blind").checked) {
     $("#blind").checked = false;
     await render();
@@ -218,19 +233,21 @@ $("#close").onclick = run(async () => {
   }
   const owner = prompt("Responsable del cierre")?.trim();
   if (!owner) return;
+  if (owner.length > 100) throw Error("Nombre de responsable: máximo 100 caracteres.");
   const issues = data().filter((r) => r[4] !== 0).length;
   const note = issues
     ? prompt(
         issues + " diferencias. Indica el motivo o la acción pendiente.",
       )?.trim()
     : "Sin diferencias";
+  if (note && note.length > 2000) throw Error("Nota: máximo 2.000 caracteres.");
   if (!note) throw Error("Cierre cancelado. Documenta las diferencias.");
   if (confirm("¿Guardar el corte y comenzar uno nuevo?")) {
     await save("close", { site, owner, note, rows: data() });
     $("#blind").checked = true;
     await render();
   }
-});
+}));
 const video = $("video");
 let timer;
 function stop() {
@@ -278,4 +295,4 @@ window.addEventListener("pagehide", stop);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stop();
 });
-run(render)();
+run(exclusive(render))();
