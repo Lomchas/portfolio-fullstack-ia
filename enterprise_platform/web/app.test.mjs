@@ -60,6 +60,10 @@ class Node {
   fire(name){return this.events[name]?.({preventDefault(){}});}
 }
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
+const queue=(items,extra={})=>{
+  const count=status=>items.filter(x=>x.status===status).length;
+  return {items,truncated:false,nextCursor:null,totals:{total:items.length,active:items.length-count("closed"),open:count("open"),assigned:count("assigned"),corrected:count("corrected"),closed:count("closed"),criticalActive:items.filter(x=>x.priority==="critical"&&x.status!=="closed").length},...extra};
+};
 const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json"}});
 test("actual UI: double submit, uncertain retry, refresh failure, logout and access status",async()=>{
   const nodes=new Map(), get=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
@@ -72,7 +76,7 @@ test("actual UI: double submit, uncertain retry, refresh failure, logout and acc
     if(path.endsWith("/me"))return response({actorId:"operator",tenantId:"demo-a",role:"operator"});
     if(path.endsWith("/sites"))return response({items:["dock-1"]});
     if(path.endsWith("/members"))return response({items:["operator"]});
-    if(path.endsWith("/incidents")){if(queueFail)throw Error("offline");return response({items:[]});}
+    if(path.startsWith("/api/v1/incidents?")){if(queueFail)throw Error("offline");return response(queue([]));}
     if(init.method==="POST"){
       posts.push({path,body:init.body,key:init.headers.get("Idempotency-Key"),auth:init.headers.get("Authorization")});
       if(posts.length===1)return new Promise((_,rej)=>{rejectFirst=rej;});
@@ -129,7 +133,7 @@ test("UI actual: actor asignado declara, reintenta exactamente, supervisor disti
     if(path.endsWith("/me"))return response({actorId:actor,tenantId:"demo-a",role});
     if(path.endsWith("/sites"))return response({items:["dock-1"]});
     if(path.endsWith("/members"))return response({items:["operator","supervisor"]});
-    if(path.endsWith("/incidents"))return response({items:[item]});
+    if(path.startsWith("/api/v1/incidents?"))return response(queue([item].filter(x=>{const status=new URL(path,"http://local").searchParams.get("status");return status==="all"||status===x.status;})));
     if(path.endsWith("/audit")){auditReads++;return response({items:events});}
     if(init.method==="POST"){
       posts.push({path,key:init.headers.get("Idempotency-Key"),body:init.body,actor});
@@ -168,12 +172,69 @@ test("UI actual: actor asignado declara, reintenta exactamente, supervisor disti
     // Un supervisor que haya corregido por sí mismo no verifica.
     item={...item,corrector:"supervisor"};await login("supervisor");assert.equal(action("Verificar corrección"),undefined);assert.equal(action("Reasignar"),undefined);logout();
     item={...item,corrector:"operator"};await login("supervisor");assert.ok(action("Verificar corrección"));assert.equal(action("Reasignar"),undefined);
-    get("filter").value="corrected";get("filter").fire("change");assert.ok(action("Verificar corrección"));
+    get("filter").value="corrected";await get("filter").fire("change");assert.ok(action("Verificar corrección"));
     action("Ver auditoría").click();await settle();assert.equal(auditReads,1);assert.equal(get("audit-panel").hidden,false);assert.equal(get("audit-events").children[0].children[0].textContent,"Corrección declarada");
-    action("Verificar corrección").click();await settle();assert.equal(posts.length,3);assert.equal(get("closed-count").textContent,1);assert.equal(get("corrected-count").textContent,0);
+    action("Verificar corrección").click();await settle();assert.equal(posts.length,3);assert.equal(get("closed-count").textContent,0);assert.equal(get("corrected-count").textContent,0);get("filter").value="all";await get("filter").fire("change");assert.equal(get("closed-count").textContent,1);
     assert.equal(action("Verificar corrección"),undefined);logout();
     assert.equal(get("audit-panel").hidden,true);assert.equal(get("audit-events").children.length,0);
     await login("auditor");assert.ok(action("Ver auditoría"));assert.equal(action("Verificar corrección"),undefined);assert.equal(action("Reasignar"),undefined);
     assert.equal(get("create-panel").hidden,true);
+  }finally{Object.assign(globalThis,globals);}
+});
+
+test("UI paginada usa KPI servidor, respeta orden y filtros, recupera cursor, refresca mutación y bloquea tarjeta obsoleta",async()=>{
+  const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
+  const traverse=(node,pred)=>[...(pred(node)?[node]:[]),...(node.children||[]).flatMap(n=>traverse(n,pred))];
+  const buttons=()=>traverse(get("incidents"),n=>n.tagName==="button");
+  const audit=()=>buttons().find(n=>n.textContent==="Ver auditoría");
+  const formButton=get("create-form").querySelector("button");
+  const globals={document:globalThis.document,fetch:globalThis.fetch,confirm:globalThis.confirm};
+  globalThis.document={getElementById:get,createElement:tag=>new Node(tag),querySelectorAll:s=>s===".metrics dd"?["open","assigned","corrected","closed","critical"].map(x=>get(x+"-count")):[formButton,...buttons()]};
+  globalThis.confirm=()=>true;
+  const rows=[{id:"newest",siteId:"dock-1",category:"quality",priority:"critical",status:"open",version:1,receivedAt:"2026-12-30T20:00:00Z"}, {id:"older",siteId:"dock-1",category:"quality",priority:"critical",status:"open",version:1,receivedAt:"2026-12-30T10:00:00Z"}];
+  const another={...rows[0],id:"page-two"};
+  let reads=[],posts=0,auditReads=0,cursorFailure=0,offline=false;
+  const totals={total:105,active:101,open:100,assigned:1,corrected:0,closed:4,criticalActive:100};
+  globalThis.fetch=async(path,init)=>{
+    if(path.endsWith("/me"))return response({actorId:"supervisor",tenantId:"demo-a",role:"supervisor"});
+    if(path.endsWith("/sites"))return response({items:["dock-1"]});
+    if(path.endsWith("/members"))return response({items:["supervisor"]});
+    if(path.endsWith("/audit")){auditReads++;return response({items:[]});}
+    if(init.method==="POST"){posts++;return response({incident:{...rows[0],id:"created"}},201);}
+    const q=Object.fromEntries(new URL(path,"http://local").searchParams);reads.push(q);
+    if(offline)throw Error("offline");
+    if(q.cursor&&cursorFailure)return response({error:{message:"cursor rejected"}},cursorFailure);
+    return response(queue(q.cursor?[another]:rows,{totals,truncated:!q.cursor,nextCursor:q.cursor?null:"opaque+/=&"}));
+  };
+  try{
+    const clientSrc=await readFile(new URL("./client.mjs",import.meta.url),"utf8"),appSrc=await readFile(new URL("./app.mjs",import.meta.url),"utf8");
+    const dataURL=src=>"data:text/javascript;base64,"+Buffer.from(src).toString("base64");
+    await import(dataURL(appSrc.replace('"./client.mjs"',JSON.stringify(dataURL(clientSrc)))+"\n// pagination-flow"));
+    get("token").value="fixture";await get("login-form").fire("submit");
+    assert.deepEqual(reads[0],{limit:"50",status:"all"});
+    assert.equal(get("open-count").textContent,100);
+    assert.match(get("queue-meta").textContent,/2 mostradas · 105 coincidencias/);
+    assert.match(get("incidents").children[0].children[1].textContent,/newest/);
+    const stale=audit();
+    await get("next-page").click();
+    assert.equal(reads.at(-1).cursor,"opaque+/=&");assert.match(get("queue-meta").textContent,/Página 2/);
+    assert.equal(get("open-count").textContent,100);assert.equal(get("next-page").disabled,true);
+    stale.fire("click");assert.equal(auditReads,0);
+    get("filter").value="active";get("filter-site").value="dock-1";get("filter-priority").value="critical";get("filter-category").value="quality";
+    await get("filter-category").fire("change");
+    assert.deepEqual(reads.at(-1),{limit:"50",siteId:"dock-1",status:"active",priority:"critical",category:"quality"});
+    assert.match(get("queue-meta").textContent,/Página 1/);
+    for (const status of [400,409]) {
+      cursorFailure=status;await get("next-page").click();assert.equal(reads.at(-2).cursor,"opaque+/=&");assert.equal(reads.at(-1).cursor,undefined);
+      assert.match(get("error-notice").textContent,/cursor dejó de ser válido/);
+      assert.equal(get("next-page").disabled,false);
+    }
+    cursorFailure=0;await get("next-page").click();
+    get("site").value="dock-1";get("category").value="quality";get("priority").value="high";get("detected").value="2026-12-30T12:00";
+    get("create-form").fire("submit");await turn();await turn();
+    assert.equal(posts,1);assert.equal(reads.at(-1).cursor,undefined);assert.match(get("queue-meta").textContent,/Página 1/);
+    offline=true;await get("next-page").click();assert.equal(get("open-count").textContent,"—");assert.equal(get("queue-stale").hidden,false);
+    assert.equal(formButton.disabled,true);assert.equal(get("next-page").disabled,true);
+    offline=false;await get("refresh").click();assert.equal(formButton.disabled,false);assert.equal(get("open-count").textContent,100);
   }finally{Object.assign(globalThis,globals);}
 });

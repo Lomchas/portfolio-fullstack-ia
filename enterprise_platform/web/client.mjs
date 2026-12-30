@@ -42,8 +42,26 @@ export function createClient(fetcher = fetch) {
     if (!res.ok) throw new ApiError(res.status, data);
     return data;
   }
-  return { setToken, me: ()=>request("/me"), incidents: ()=>request("/incidents"),
+  return { setToken, me: ()=>request("/me"), incidents: (filters={})=>request(incidentQuery(filters)),
     sites:()=>request("/sites"), members:()=>request("/members"), audit:id=>request("/incidents/"+encodeURIComponent(id)+"/audit"), send: command=>request(command.path, command), clear: ()=>setToken("") };
+}
+// Treat cursors as opaque; URLSearchParams escapes them without decoding.
+export function incidentQuery({limit, cursor, siteId, status, priority, category} = {}) {
+  const query = new URLSearchParams();
+  for (const [key,value] of Object.entries({limit,cursor,siteId,status,priority,category})) {
+    if (value !== undefined && value !== null && value !== "") query.set(key,String(value));
+  }
+  return "/incidents" + (query.size ? "?" + query.toString() : "");
+}
+export const totalFields = ["total","active","open","assigned","corrected","closed","criticalActive"];
+export function readIncidentPage(data) {
+  if (!Array.isArray(data?.items) || !totalFields.every(k=>Number.isSafeInteger(data.totals?.[k]) && data.totals[k]>=0) ||
+      !(data.nextCursor===null || typeof data.nextCursor==="string" && data.nextCursor.length>0) ||
+      typeof data.truncated!=="boolean" || data.truncated!==Boolean(data.nextCursor) ||
+      data.items.length>data.totals.total || data.totals.active!==data.totals.open+data.totals.assigned+data.totals.corrected ||
+      data.totals.total!==data.totals.active+data.totals.closed || data.totals.criticalActive>data.totals.active)
+    throw new ApiError(502,{});
+  return data;
 }
 export function findingPayload({ siteId, category, priority, detectedAt }, id = crypto.randomUUID()) {
   if (!siteId.trim()) throw new Error("Ingresa la sede.");

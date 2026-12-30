@@ -54,3 +54,20 @@ test("GET auditoría usa ruta relativa, sin tenant del cliente ni mutación",asy
   assert.equal(calls[0].init.method,"GET");assert.equal(calls[0].init.body,undefined);
   assert.equal(calls[0].init.headers.get("Authorization"),"Bearer fixture");
 });
+test("GET paginado conserva cursor opaco y envía sólo filtros admitidos",async()=>{
+  const calls=[], c=createClient(async(path,init)=>{calls.push({path,init});return json({items:[]});});
+  await c.incidents({limit:50,cursor:"opaque+/=&",siteId:"dock-1",status:"active",priority:"critical",category:"quality",tenantId:"not-allowed"});
+  const url=new URL(calls[0].path,"http://local");
+  assert.equal(url.pathname,"/api/v1/incidents");
+  assert.deepEqual(Object.fromEntries(url.searchParams),{limit:"50",cursor:"opaque+/=&",siteId:"dock-1",status:"active",priority:"critical",category:"quality"});
+  assert.equal(calls[0].init.method,"GET");
+  assert.equal(calls[0].init.body,undefined);
+});
+test("requiere totales y cursor coherentes; no fabrica totales de una página",async()=>{
+  const {readIncidentPage}=await import("./client.mjs");
+  const info={items:[{id:"one"}],nextCursor:"opaque",truncated:true,totals:{total:110,active:90,open:60,assigned:20,corrected:10,closed:20,criticalActive:50}};
+  assert.equal(readIncidentPage(info),info);
+  assert.throws(()=>readIncidentPage({items:[]}),ApiError);
+  assert.throws(()=>readIncidentPage({...info,truncated:false}),ApiError);
+  assert.throws(()=>readIncidentPage({...info,totals:{...info.totals,total:111}}),ApiError);
+});
