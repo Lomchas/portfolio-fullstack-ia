@@ -9,13 +9,17 @@ Las dos API se ejecutan con Next.js. GET devuelve metadatos del servicio. POST r
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/reconix/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/reconix/engine.mjs)
 
-Conciliación uno a uno con revisión de ambigüedades. Revisa el movimiento B02, documenta tu decisión y cambia la tolerancia a cero días. El algoritmo no reutiliza un asiento. Se admiten hasta 1.000 filas por lado, importes enteros con signo y fechas ISO. No procesa dinero ni escribe en un ERP.
+Conciliación uno a uno con revisión de ambigüedades. Revisa el movimiento B02, documenta tu decisión y cambia la tolerancia a cero días. El algoritmo no reutiliza un asiento. Una decisión manual reserva su asiento, pero no convierte automáticamente otra ambigüedad en coincidencia única. Si ya no quedan asientos libres, el estado `Asiento ocupado` indica que debes deshacer un cruce previo antes de revisar. Los saldos firmados `totals` (banco, libro, conciliado y pendientes) y los `counts` por estado permiten comprobar que el saldo global es igual a la diferencia de los saldos pendientes. `availableCandidates` cuenta opciones libres para cada fila pendiente; `candidates` conserva las opciones originales. El nombre de archivo y decisiones viven en la sesión del navegador; exporta antes de recargar. Se admiten hasta 1.000 filas por lado, importes enteros con signo y fechas ISO. No procesa dinero ni escribe en un ERP.
 
 ## Ruta
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/ruta/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/ruta/engine.mjs)
 
-Optimización de recorridos con Held–Karp. Cambia roundTrip a false para terminar en la última parada. El origen es el primer punto. Acepta matrixKm dirigida o calcula distancias geodésicas. Sin tráfico. Hasta 12 destinos. Tiempo O(n²2ⁿ) y memoria O(n2ⁿ).
+Optimización de recorridos con Held–Karp. Cambia roundTrip a false para terminar en la última parada. El origen es el primer punto. Acepta matrixKm dirigida o calcula distancias geodésicas. Sin tráfico. También acepta un horario opcional `schedule: { departure: "08:00", speedKmh: 30, serviceMinutes: 15 }`. Devuelve `itinerary` con `startMinute`, `endMinute`, `elapsedMinutes` y visitas; los minutos son absolutos desde la medianoche del primer día, incluidos días siguientes. La atención se aplica a cada destino, no al regreso a base. Se calcula con distancias sin redondear y se redondea al minuto por tramo. El JSON exportado por la UI reproduce exactamente el despacho por API. Sin `schedule` la respuesta mantiene el contrato previo. Hasta 12 destinos. Tiempo O(n²2ⁿ) y memoria O(n2ⁿ).
+ 
+## Pruebas de regresión
+
+Desde `frontend_projects/01-crm-ventas-ia` ejecuta `node --test tests/backend-contract.test.mjs`. Se prueban asignaciones duplicadas, asientos ocupados, fecha inválida, matriz dirigida, cruce de medianoche, precisión de tiempos y códigos HTTP 200/400/415/422 del adaptador. Para verificar el servidor Next.js, levanta `npm run dev` y ejecuta `node --test tests/smoke.mjs` desde otra terminal. Estos son pilotos con datos sintéticos, sin persistencia central, conexión a sistemas contables ni tráfico real.
 
 <details><summary>Plan original y convenciones anteriores</summary>
 
