@@ -49,34 +49,64 @@ def open_db(path):
 
 
 def init(path):
-    conn=open_db(path)
-    try:
+    """Create v3 only; older databases must be migrated explicitly to a separate copy."""
+    with closing(open_db(path)) as conn:
         version=conn.execute('PRAGMA user_version').fetchone()[0]
-        if version not in (0,1,2):
-            raise RuntimeError(f'Unsupported schema version {version}')
-        # v0 was the original unversioned schema; v1 is its explicit baseline.
-        conn.executescript((BASE/'schema.sql').read_text())
+        tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not tables and version==0:
+            # Explicit transaction ensures a failed fresh initialization leaves no partial schema.
+            conn.executescript('BEGIN IMMEDIATE;\n'+(BASE/'schema.sql').read_text()+'\nCOMMIT;')
+        elif version!=3:
+            raise RuntimeError(f'Database schema v{version}; use migrate --db SOURCE --output NEW before serving')
         conn.execute('PRAGMA journal_mode=WAL')
-        conn.execute('BEGIN IMMEDIATE')
-        version=conn.execute('PRAGMA user_version').fetchone()[0]
-        if version in (0,1):
-            conn.execute('ALTER TABLE incidents ADD COLUMN received_at TEXT')
-            conn.execute("""UPDATE incidents SET received_at=(SELECT occurred_at FROM audit_events e
-                WHERE e.tenant_id=incidents.tenant_id AND e.incident_id=incidents.id
-                AND e.version=1 AND e.event_type='campo.hallazgo.reportado.v1')""")
-            if conn.execute('SELECT 1 FROM incidents WHERE received_at IS NULL LIMIT 1').fetchone():
-                raise RuntimeError('Migration blocked: incident without original report audit timestamp')
-            conn.execute("""CREATE TRIGGER received_at_required BEFORE INSERT ON incidents
-                WHEN NEW.received_at IS NULL BEGIN SELECT RAISE(ABORT,'received_at required'); END""")
-            conn.execute("""CREATE TRIGGER received_at_immutable BEFORE UPDATE OF received_at ON incidents
-                WHEN NEW.received_at IS NOT OLD.received_at BEGIN SELECT RAISE(ABORT,'received_at immutable'); END""")
-            conn.execute('PRAGMA user_version=2')
-        conn.commit()
+
+
+def migrate_copy(source,destination):
+    """Preserve the legacy source, upgrade a validated snapshot transactionally."""
+    sqlite_snapshot(source,destination)
+    try:
+        with closing(open_db(destination)) as conn:
+            version=conn.execute('PRAGMA user_version').fetchone()[0]
+            if version==3:
+                raise RuntimeError('Database already v3; use backup or restore instead')
+            if version not in (0,1,2):
+                raise RuntimeError('Unsupported legacy schema')
+            columns={r[1] for r in conn.execute('PRAGMA table_info(incidents)')}
+            # A legacy row's server receipt can only come from its original immutable report event.
+            if version==2 and 'received_at' not in columns:
+                raise RuntimeError('Invalid v2 schema')
+            conn.execute('PRAGMA foreign_keys=OFF')
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                schema=(BASE/'schema.sql').read_text()
+                # Reuse canonical table definition to prevent fresh/migrated schema drift.
+                create=schema.split('CREATE TABLE IF NOT EXISTS incidents(',1)[1].split('\n);',1)[0]
+                conn.execute('CREATE TABLE incidents_new('+create+'\n)')
+                received='i.received_at' if 'received_at' in columns else """(SELECT e.occurred_at FROM audit_events e WHERE e.tenant_id=i.tenant_id AND e.incident_id=i.id AND e.version=1 AND e.event_type='campo.hallazgo.reportado.v1')"""
+                conn.execute(f"""INSERT INTO incidents_new(tenant_id,id,site_id,category,priority,detected_at,received_at,status,assignee,corrector,corrected_at,version,verified_at)
+                    SELECT i.tenant_id,i.id,i.site_id,i.category,i.priority,i.detected_at,{received},i.status,i.assignee,NULL,NULL,i.version,i.verified_at FROM incidents i""")
+                # Audit rows and replay payloads are intentionally untouched.
+                conn.execute('DROP TABLE incidents')
+                conn.execute('ALTER TABLE incidents_new RENAME TO incidents')
+                conn.execute('CREATE INDEX incidents_site ON incidents(tenant_id,site_id,status,id)')
+                for trigger in ('received_at_immutable','correction_immutable'):
+                    statement=schema.split('CREATE TRIGGER IF NOT EXISTS '+trigger,1)[1].split('END;',1)[0]
+                    conn.execute('CREATE TRIGGER '+trigger+statement+'END;')
+                if conn.execute('PRAGMA foreign_key_check').fetchone() is not None:
+                    raise RuntimeError('Migrated copy failed foreign key check')
+                if conn.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
+                    raise RuntimeError('Migrated copy failed integrity check')
+                conn.execute('PRAGMA user_version=3')
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.execute('PRAGMA foreign_keys=ON')
     except Exception:
-        conn.rollback()
+        # Only a newly created destination is removed; source is never modified.
+        Path(destination).unlink(missing_ok=True)
         raise
-    finally:
-        conn.close()
 
 
 def sqlite_snapshot(source,destination):
@@ -100,7 +130,7 @@ def sqlite_snapshot(source,destination):
             raise RuntimeError('Snapshot failed foreign key check')
         version=dest.execute('PRAGMA user_version').fetchone()[0]
         tables={row[0] for row in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if version not in (0,1,2) or not {'tenants','sites','actors','memberships','incidents','commands','audit_events'}<=tables:
+        if version not in (0,1,2,3) or not {'tenants','sites','actors','memberships','incidents','commands','audit_events'}<=tables:
             raise RuntimeError('Not a recognized pilot database')
         dest.execute('PRAGMA journal_mode=DELETE')
         dest.close(); dest=None
@@ -184,7 +214,7 @@ def timestamp(value):
 
 
 def item(row):
-    return dict(id=row['id'],siteId=row['site_id'],category=row['category'],priority=row['priority'],detectedAt=row['detected_at'],receivedAt=row['received_at'],status=row['status'],assignee=row['assignee'],version=row['version'],verifiedAt=row['verified_at'])
+    return dict(id=row['id'],siteId=row['site_id'],category=row['category'],priority=row['priority'],detectedAt=row['detected_at'],receivedAt=row['received_at'],status=row['status'],assignee=row['assignee'],corrector=row['corrector'],correctedAt=row['corrected_at'],version=row['version'],verifiedAt=row['verified_at'])
 
 
 def incident(conn,actor,id_):
@@ -213,12 +243,12 @@ def command(conn,actor,path,data,key,correlation):
         data=dict(data,detectedAt=timestamp(data['detectedAt']))
         action='report'
     else:
-        m=re.fullmatch(API+r'/(incidents)/([^/]+)/(assign)',path) or re.fullmatch(API+r'/(findings)/([^/]+)/(verify)',path)
+        m=re.fullmatch(API+r'/(incidents)/([^/]+)/(assign)',path) or re.fullmatch(API+r'/(findings)/([^/]+)/(correct|verify)',path)
         if not m:
             raise Problem(404,'not_found','Resource not found')
-        permit(actor,'supervisor')
-        id_=validate_uuid(m[2],'id')
         action=m[3]
+        permit(actor,*('operator','supervisor') if action=='correct' else ('supervisor',))
+        id_=validate_uuid(m[2],'id')
         row=incident(conn,actor,id_)
         exact(data,['version','assignee' if action=='assign' else 'result'])
         if type(data['version']) is not int or not 1<=data['version']<=2147483647:
@@ -248,16 +278,26 @@ def command(conn,actor,path,data,key,correlation):
         if row['status']=='closed':
             raise Problem(409,'closed_incident','Closed incident cannot change')
         if action=='assign':
+            if row['status']=='corrected':
+                raise Problem(409,'correction_declared','Cannot reassign after correction')
             changed=conn.execute("UPDATE incidents SET assignee=?,status='assigned',version=version+1 WHERE tenant_id=? AND id=? AND version=?",(assignee,t,id_,data['version']))
             kind='guardia.incidencia.asignada.v1'; details={'assignee':assignee}
-        else:
+        elif action=='correct':
             if row['status']!='assigned':
-                raise Problem(409,'assignment_required','Assign before verifying')
-            if row['assignee']==a:
-                raise Problem(403,'separation_of_duties','Assignee cannot verify own correction')
+                raise Problem(409,'assignment_required','Assign before correction')
+            if row['assignee']!=a:
+                raise Problem(403,'assignee_required','Only the assignee can declare correction')
+            corrected=utc_now()
+            changed=conn.execute("UPDATE incidents SET corrector=?,corrected_at=?,status='corrected',version=version+1 WHERE tenant_id=? AND id=? AND version=?",(a,corrected,t,id_,data['version']))
+            kind='campo.hallazgo.corregido.v1'; details={'result':'corrected','corrector':a,'correctedAt':corrected}
+        else:
+            if row['status']!='corrected':
+                raise Problem(409,'correction_required','Declare correction before verifying')
+            if row['corrector']==a:
+                raise Problem(403,'separation_of_duties','Corrector cannot verify own correction')
             verified=utc_now()
             changed=conn.execute("UPDATE incidents SET verified_at=?,status='closed',version=version+1 WHERE tenant_id=? AND id=? AND version=?",(verified,t,id_,data['version']))
-            kind='campo.hallazgo.verificado.v1'; details={'result':'corrected','verifiedAt':verified}
+            kind='campo.hallazgo.verificado.v1'; details={'result':'corrected','verifiedAt':verified,'corrector':row['corrector']}
         if changed.rowcount!=1:
             raise Problem(409,'version_conflict','Refresh before retry',currentVersion=incident(conn,actor,id_)['version'])
         row=incident(conn,actor,id_); status=200
@@ -420,7 +460,11 @@ def make_server(path,port=8090,request_timeout=10):
 
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('action',choices=['seed','serve','backup','restore']); p.add_argument('--db',default=str(BASE/'pilot.sqlite')); p.add_argument('--port',type=int,default=8090); p.add_argument('--output'); args=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('action',choices=['seed','serve','backup','restore','migrate']); p.add_argument('--db',default=str(BASE/'pilot.sqlite')); p.add_argument('--port',type=int,default=8090); p.add_argument('--output'); args=p.parse_args()
+    if args.action=='migrate':
+        if not args.output: p.error('--output is required for migrate')
+        migrate_copy(args.db,args.output)
+        print('Verified v3 migrated copy written: '+args.output); return
     if args.action in ('backup','restore'):
         if not args.output: p.error('--output is required for backup/restore')
         sqlite_snapshot(args.db,args.output)

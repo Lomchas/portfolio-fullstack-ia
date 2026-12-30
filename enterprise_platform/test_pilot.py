@@ -12,7 +12,7 @@ from urllib.request import Request,urlopen
 from urllib.error import HTTPError
 from uuid import uuid4
 
-from server import make_server,seed,open_db
+from server import make_server,seed,open_db,canonical,sha,init
 
 class PilotTest(unittest.TestCase):
     def setUp(self):
@@ -44,18 +44,21 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(status,201,response); return response['incident']
     def assign(self,id_,version=1,assignee='operator',actor='demo-a/supervisor',key=None):
         return self.call(f'/incidents/{id_}/assign',actor,dict(version=version,assignee=assignee),key)
-    def verify(self,id_,version=2,actor='demo-a/supervisor',key=None):
+    def correct(self,id_,version=2,actor='demo-a/operator',key=None):
+        return self.call(f'/findings/{id_}/correct',actor,dict(version=version,result='corrected'),key)
+    def verify(self,id_,version=3,actor='demo-a/supervisor',key=None):
         return self.call(f'/findings/{id_}/verify',actor,dict(version=version,result='corrected'),key)
     def test_flow_restart_audit(self):
         row=self.report(); id_=row['id']
         self.assertEqual(row['status'],'open')
         self.assertEqual(self.assign(id_)[1]['incident']['version'],2)
+        self.assertEqual(self.correct(id_)[1]['incident']['status'],'corrected')
         self.assertEqual(self.verify(id_)[1]['incident']['status'],'closed')
         self.stop(); self.start()
         self.assertEqual(self.call('/incidents')[1]['items'][0]['status'],'closed')
         status,body=self.call(f'/incidents/{id_}/audit','demo-a/auditor')
-        self.assertEqual(status,200); self.assertEqual([e['aggregateVersion'] for e in body['items']],[1,2,3])
-        self.assertEqual([e['eventType'] for e in body['items']],['campo.hallazgo.reportado.v1','guardia.incidencia.asignada.v1','campo.hallazgo.verificado.v1'])
+        self.assertEqual(status,200); self.assertEqual([e['aggregateVersion'] for e in body['items']],[1,2,3,4])
+        self.assertEqual([e['eventType'] for e in body['items']],['campo.hallazgo.reportado.v1','guardia.incidencia.asignada.v1','campo.hallazgo.corregido.v1','campo.hallazgo.verificado.v1'])
         conn=open_db(self.db)
         with self.assertRaises(sqlite3.IntegrityError): conn.execute('DELETE FROM audit_events')
         conn.close()
@@ -85,9 +88,12 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(self.assign(orig['id'],key=key2),first)
         status,body=self.assign(orig['id'])
         self.assertEqual(status,409); self.assertEqual(body['error']['currentVersion'],2)
+        key_correct=str(uuid4()); corrected=self.correct(orig['id'],key=key_correct)
+        self.assertEqual(corrected[0],200); self.assertEqual(self.correct(orig['id'],key=key_correct),corrected)
         key3=str(uuid4()); result=self.verify(orig['id'],key=key3)
         self.assertEqual(result[0],200); self.assertEqual(self.verify(orig['id'],key=key3),result)
-        self.assertEqual(self.assign(orig['id'],version=3)[0],409)
+        self.assertEqual(self.assign(orig['id'],version=4)[0],409)
+        self.assertEqual(self.correct(orig['id'],key=key_correct),corrected)
     def test_validation_and_separation(self):
         d=self.finding()
         for change in [dict(tenantId='demo-b'),dict(siteId='../dock-1'),dict(category=None),dict(priority='invalid'),dict(id='bad'),dict(detectedAt='2026-02-30T00:00:00Z')]:
@@ -95,9 +101,11 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(self.call('/incidents')[1]['items'],[])
         id_=self.report(d)['id']; self.assertEqual(self.verify(id_,1)[0],409)
         self.assertEqual(self.assign(id_,assignee='supervisor')[0],200)
-        self.assertEqual(self.verify(id_)[0],403)
+        self.assertEqual(self.verify(id_,version=2)[0],409)
+        self.assertEqual(self.correct(id_,actor='demo-a/operator')[0],403)
         self.assertEqual(self.assign(id_,version=2,assignee='operator')[0],200)
-        self.assertEqual(self.verify(id_,version=3)[0],200)
+        self.assertEqual(self.correct(id_,version=3)[0],200)
+        self.assertEqual(self.verify(id_,version=4)[0],200)
     def test_concurrent_replay_100(self):
         d=self.finding(); key=str(uuid4())
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -161,23 +169,95 @@ class PilotTest(unittest.TestCase):
         self.assertEqual(self.report(d,key=key)['version'],1)
         self.assertEqual(self.assign(d['id'])[0],200)
 
-    def test_migrate_existing_unversioned_schema(self):
-        row=self.report()
-        self.stop()
+    def test_correction_separation_and_timestamps(self):
+        id_=self.report()['id']
+        self.assertEqual(self.correct(id_,version=1)[0],409)
+        self.assertEqual(self.assign(id_,assignee='supervisor')[0],200)
+        self.assertEqual(self.correct(id_,actor='demo-b/supervisor')[0],404)
+        self.assertEqual(self.correct(id_,actor='demo-a/other-site')[0],404)
+        self.assertEqual(self.correct(id_,actor='demo-a/auditor')[0],403)
+        self.assertEqual(self.correct(id_,actor='demo-a/operator')[0],403)
+        before=datetime.now(timezone.utc)
+        status,body=self.correct(id_,actor='demo-a/supervisor')
+        self.assertEqual(status,200)
+        row=body['incident']
+        self.assertEqual(row['corrector'],'supervisor')
+        self.assertGreaterEqual(datetime.fromisoformat(row['correctedAt']).timestamp(),before.timestamp()-.001)
+        self.assertEqual(self.verify(id_)[0],403)
+        self.assertEqual(self.assign(id_,version=3,assignee='operator')[0],409)
         conn=open_db(self.db)
-        original=conn.execute("SELECT occurred_at FROM audit_events WHERE version=1").fetchone()[0]
-        conn.execute('DROP TRIGGER received_at_required')
-        conn.execute('DROP TRIGGER received_at_immutable')
-        conn.execute('ALTER TABLE incidents DROP COLUMN received_at')
-        conn.execute('PRAGMA user_version=0')
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("UPDATE incidents SET assignee='operator',corrector='operator' WHERE id=?",(id_,))
         conn.close()
-        self.start()
-        updated=self.call('/incidents')[1]['items'][0]
-        self.assertEqual(updated['id'],row['id'])
-        self.assertEqual(updated['detectedAt'],row['detectedAt'])
-        self.assertEqual(updated['receivedAt'],original)
-        conn=open_db(self.db)
-        self.assertEqual(conn.execute('PRAGMA user_version').fetchone()[0],2)
-        conn.close()
+        self.assertEqual(self.call('/incidents')[1]['items'][0]['corrector'],'supervisor')
+
+    def test_correction_vs_reassign_race(self):
+        id_=self.report()['id']; self.assertEqual(self.assign(id_)[0],200)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one=pool.submit(self.correct,id_)
+            two=pool.submit(self.assign,id_,version=2,assignee='supervisor')
+            results=[one.result(),two.result()]
+        self.assertEqual(sorted(status for status,_ in results),[200,409])
+        row=self.call('/incidents')[1]['items'][0]
+        if row['status']=='corrected':
+            self.assertEqual(row['corrector'],'operator')
+            self.assertEqual(self.assign(id_,version=3,assignee='supervisor')[0],409)
+        else:
+            self.assertEqual(row['assignee'],'supervisor')
+            self.assertEqual(self.correct(id_,version=3)[0],403)
+
+    def test_explicit_migration_preserves_source_and_history(self):
+        # Build actual legacy schema using revision-controlled fixture, not reverse-altering v3.
+        for version in (0,2):
+            with self.subTest(version=version):
+                source=str(Path(self.temp.name)/f'legacy{version}.sqlite')
+                dest=str(Path(self.temp.name)/f'v3-{version}.sqlite')
+                legacy=open_db(source)
+                legacy.executescript((Path(__file__).parent/'fixtures/schema_v0.sql').read_text())
+                current=open_db(self.db)
+                for table in ('tenants','sites','actors','memberships'):
+                    rows=current.execute('SELECT * FROM '+table).fetchall()
+                    legacy.executemany('INSERT INTO '+table+' VALUES ('+','.join('?' for _ in rows[0])+')',[tuple(r) for r in rows])
+                current.close()
+                data=self.finding(); id_=data['id']; stamp='2026-12-30T12:00:00.000Z'
+                legacy.execute('INSERT INTO incidents VALUES (?,?,?,?,?,?,?,?,?,?)',('demo-a',id_,'dock-1','quality','high',stamp,'closed','operator',3,stamp))
+                details=canonical({'siteId':'dock-1'})
+                for revision,actor,event in [(1,'operator','campo.hallazgo.reportado.v1'),(2,'supervisor','guardia.incidencia.asignada.v1'),(3,'supervisor','campo.hallazgo.verificado.v1')]:
+                    legacy.execute('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?,?)',('demo-a',str(uuid4()),id_,actor,event,revision,stamp,str(uuid4()),details))
+                key=str(uuid4()); old_payload={'incident':{'id':id_,'status':'closed','version':3}}
+                old_command={'version':2,'result':'corrected'}
+                legacy.execute('INSERT INTO commands VALUES (?,?,?,?,?,?,?)',('demo-a','supervisor',key,f'/api/v1/findings/{id_}/verify',sha(canonical(old_command)),200,canonical(old_payload)))
+                if version==2:
+                    legacy.execute('ALTER TABLE incidents ADD COLUMN received_at TEXT')
+                    legacy.execute('UPDATE incidents SET received_at=?',(stamp,))
+                    legacy.execute('PRAGMA user_version=2')
+                legacy.close()
+                source_bytes=Path(source).read_bytes()
+                with self.assertRaises(RuntimeError): init(source)
+                tool=str(Path(__file__).with_name('server.py'))
+                result=subprocess.run([sys.executable,tool,'migrate','--db',source,'--output',dest],capture_output=True,text=True,timeout=15)
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertEqual(Path(source).read_bytes(),source_bytes)
+                duplicate=subprocess.run([sys.executable,tool,'migrate','--db',source,'--output',dest],capture_output=True,text=True,timeout=15)
+                self.assertNotEqual(duplicate.returncode,0)
+                migrated=open_db(dest)
+                self.assertEqual(migrated.execute('PRAGMA user_version').fetchone()[0],3)
+                self.assertEqual(migrated.execute('SELECT corrector,corrected_at,received_at FROM incidents').fetchone()[:],(None,None,stamp))
+                self.assertEqual(migrated.execute('SELECT count(*) FROM audit_events').fetchone()[0],3)
+                self.assertEqual(migrated.execute('SELECT response FROM commands').fetchone()[0],canonical(old_payload))
+                migrated.close()
+                # Test legacy replay and current state through an actual v3 HTTP server.
+                fixture=make_server(dest,0); thread=threading.Thread(target=fixture.serve_forever,daemon=True); thread.start()
+                origin=self.origin
+                try:
+                    self.origin=f'http://127.0.0.1:{fixture.server_port}/api/v1'
+                    status,response=self.verify(id_,version=2,key=key)
+                    self.assertEqual((status,response),(200,old_payload))
+                    row=self.call('/incidents')[1]['items'][0]
+                    self.assertIsNone(row['corrector']); self.assertIsNone(row['correctedAt'])
+                    self.assertEqual(row['status'],'closed')
+                    self.assertEqual(self.assign(id_,version=3)[0],409)
+                finally:
+                    self.origin=origin; fixture.shutdown(); fixture.server_close(); thread.join()
 
 if __name__=='__main__': unittest.main()
