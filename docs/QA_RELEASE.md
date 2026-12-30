@@ -49,6 +49,7 @@ Todos los casos siguientes están **NE para el SHA integrado**. P0 impide releas
 | PIL-03 P0 | POST correct con versión y UUID; respuesta simulada perdida; dos solicitudes misma revisión | Retry idéntico conserva respuesta y única declaración; cambio de cuerpo o revisión obsoleta 409; carrera asignar/corregir un ganador; no hay mutación de revisión obsoleta ni tras logout del cliente. |
 | PIL-04 P0 | Base v0/v1/v2 sintética, cierres previos y replays originales; backup en archivo nuevo | v3 no arranca base antigua; `migrate --db pilot-v2.sqlite --output pilot-v3.sqlite` con escrituras detenidas conserva fuente e históricos; no inventa corrector, no sobrescribe destino, conserva replays antiguos; v0/v1 sin evento original se rechaza. Verificar integridad/restauración. |
 | PIL-05 P0 | UI nueva, estados open/assigned/corrected/closed, dos actores | Contador/filtro corregidos y corrector/fecha visibles; sólo autorizado ve acciones; auditor lee; pérdida de red y refresh fallido bloquean nuevo comando, retry exacto, cierre sesión borra estado; bitácora se vacía al salir. Validación navegador físico sigue pendiente. |
+| PIL-06 P0 | Cola sintética >200 casos, crítico antiguo, sedes/tenants separados y filtros | UI página de 50, orden activos/prioridad/estado/receivedAt/ID; un crítico activo antiguo visible antes de leves nuevos. Totales de ámbito autorizado filtrado, no de página; cursor válido atraviesa conjunto estático sin duplicados. Cursor ajeno, alterado, cambiado de filtro o previo a reinicio se rechaza y se recupera primera página. Mutaciones/concurrencia pueden desplazar registros entre consultas; no afirmar snapshot global. Si falla refresh, KPI desconocidos y mutaciones bloqueadas. |
 | X-01 P0 | Build servido en :3000 | Todas las ocho rutas /lab/<slug>/index.html y CRM raíz HTTP 200; scripts MIME correcto, manifest/iconos/SW PWA disponibles, APIs POST correctas, enlaces desde portafolio apuntan a sus demos. No 404 consola ni errores de hidratación. |
 
 **Nota sobre Abasto:** el promedio ponderado de 1..7 con pesos 1..7 exacto es 140/28=5. La reserva/plazo de arriba evita ambigüedad de redondeo. Si las ramas cambian ejemplos o formato, actualizar expectativas contra los contratos y fixtures aprobados, nunca contra resultados erróneos observados.
@@ -109,7 +110,7 @@ Para navegador: usar Chromium local/DevTools y, para iPhone, Safari físico con 
 Desde raíz, piloto local separado (sólo fixtures sintéticos):
 
 ```sh
-(cd enterprise_platform && python3 -m unittest -v test_pilot test_http_hardening)
+(cd enterprise_platform && python3 -m unittest discover -v)
 node --test enterprise_platform/web/*.test.mjs
 ```
 
@@ -122,13 +123,13 @@ Levantar en loopback según [guion del piloto](../enterprise_platform/README.md)
 | G0 Integración | Integrador | SHA único, checkout limpio, diffs y conflictos resueltos; cambios acotados, fixtures ficticios. |
 | G1 Unit y estático | Ingeniería | lint/typecheck, suites Node y Vue, y pruebas nuevas de cada rama; 100% de casos unitarios obligatorios en verde. |
 | G2 Build | Ingeniería | Build Next y Vue, artefacto estático y lockfile reproducibles. |
-| G3 Contrato/API/CLI | QA | HTTP smoke + casos API/CLI de negocio, errores, límites y aislamiento; incluir PIL-01–04. |
+| G3 Contrato/API/CLI | QA | HTTP smoke + casos API/CLI de negocio, errores, límites y aislamiento; incluir PIL-01–04 y PIL-06. |
 | G4 E2E | QA | 9 entradas y piloto separado, P0 en navegador PASS, pruebas offline y recuperación; capturas y logs con SHA. |
 | G5 Seguridad y rendimiento | QA | SEC/PRIV/DEP PASS, mediciones PERF, accesibilidad y P1 resueltos o aceptados explícitamente. |
 | G6 Aceptación humana | Daniel | Ejecutar guion de 30–45 minutos: Norte traslados, Órbita conflicto/ruta crítica, Reconix ambigüedad/deshacer, Ruta 18 km, Campo hallazgo y exportación, Guardia importación del ID, Conteo recuento/cierre offline, Abasto presupuesto, CRM lead/movimiento/búsqueda, piloto Campo→Guardia con cuatro transiciones y auditoría. Daniel verifica comprensión, resultado y límites y firma SHA; no publicar antes de gates. |
 | G7 Verificación publicación | Integrador + Daniel | Tras despliegue autorizado, repetir smoke en DEMO_ORIGIN del destino, revisar rutas reales y un recorrido sintético sin activar integraciones de negocio; registrar versión previa recuperable. |
 
-Plan de escalamiento empresarial posterior, no capacidad certificada: separar UI/motor/API/persistencia por contrato; medir carga antes de adoptar servicios; paginación, límites, idempotencia, transacciones, almacenamiento y backup; autenticación real y permisos por organización/sede, auditoría inmutable, cifrado/retención y observabilidad, pruebas de aislamiento e incidentes. Fijar umbrales con datos de piloto, arquitectura y costos aprobados. Las PWA usan almacenamiento de dispositivo; no son sincronización central. Las heurísticas no son IA conectada; recomendaciones nunca implican pagos, órdenes o acciones automáticas.
+Plan de escalamiento empresarial posterior, no capacidad certificada: separar UI/motor/API/persistencia por contrato; medir carga antes de adoptar servicios; medir paginación y totales del candidato, límites, idempotencia, transacciones, almacenamiento y backup; autenticación real y permisos por organización/sede, auditoría inmutable, cifrado/retención y observabilidad, pruebas de aislamiento e incidentes. Fijar umbrales con datos de piloto, arquitectura y costos aprobados. Las PWA usan almacenamiento de dispositivo; no son sincronización central. Las heurísticas no son IA conectada; recomendaciones nunca implican pagos, órdenes o acciones automáticas.
 
 ## Fallos críticos y reversión
 
@@ -145,6 +146,7 @@ Plan de escalamiento empresarial posterior, no capacidad certificada: separar UI
 | Rutas/casos y scripts | base `26c708a47b635708275804e495c5a0cf51d4bbd1` | Inspección de README, CASOS, package.json, app/page.tsx y smoke.mjs. Existencia de pruebas ≠ pruebas aprobadas. |
 | Otras ramas, integración, build, API, E2E, auditoría dependencias, carga, despliegue y aceptación humana (registro previo) | pendiente de SHA exacto | NE al elaborar plan inicial; no extrapolar resultados de otro SHA. |
 | Vertical separada Sprint 3 integrada | `5a881aeaa8bb046a3684ad25da9b7a0a0069b525` | Integrador verificó 16 pruebas Python de la vertical + 12 pruebas Node de UI/cliente y ensayo JavaScript contra HTTP real del piloto. Abarcan separación de funciones, roles, migración/recuperación y retry según suites; el DOM mínimo no es navegador físico. No acredita prueba visual, carga, aprobación de cliente ni despliegue. Consultar [casos del piloto](../enterprise_platform/README.md) y la evidencia de validación local para detalles; no trasladar el resultado a otros SHA. |
+| Cola paginada Sprint 4 (PR 11 y 12) | Ramas de backend/UI antes de gate conjunto | Agentes reportaron 19 pruebas backend y 15 web en sus ramas. Pendiente que integrador verifique SHA conjunto; no se añade a la evidencia aprobada ni se declara despliegue. |
 
 Plantilla de registro:
 
