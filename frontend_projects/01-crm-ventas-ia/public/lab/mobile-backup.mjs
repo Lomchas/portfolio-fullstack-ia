@@ -25,12 +25,16 @@ export function validateCampo(records) {
 const seed = [["77001","Café de origen",16],["77002","Granola",12],["77003","Café frío",24]];
 export function validateConteo(records) {
   let catalog = new Map(seed.map(r => [r[0], r])), counts = new Map();
+  let activeSite = "Inventario de ejemplo", previousTime = 0;
   for (const r of [...records].sort((a,b) => a.time-b.time)) {
     check(r);
     ensure(integer(r.time,1,8640000000000000), "Fecha de evento inválida.");
+    ensure(r.time > previousTime, "Colisión de fechas de eventos: conserva el archivo original y revisa el historial antes de restaurar.");
+    previousTime = r.time;
     if (r.kind === "catalog") {
       ensure(counts.size === 0 && text(r.site,48,true) && Array.isArray(r.items) && r.items.length > 0 && r.items.length <= 500 && r.items.every(SKU) && new Set(r.items.map(x => x[0])).size === r.items.length, "Catálogo inválido.");
       catalog = new Map(r.items.map(x => [x[0],x]));
+      activeSite = r.site;
     } else if (r.kind === "sku") {
       ensure(SKU([r.code,r.name,r.qty]) && !catalog.has(r.code) && catalog.size < 500, "Referencia inválida o duplicada.");
       catalog.set(r.code,[r.code,r.name,r.qty]);
@@ -39,6 +43,7 @@ export function validateConteo(records) {
       ensure(catalog.has(r.code) && (r.type === "recount" ? counts.has(r.code) && integer(r.qty,-999999,999999) : r.type == null && integer(r.qty,0,99999)) && integer(prior+r.qty), "Movimiento de conteo inválido.");
       counts.set(r.code,prior+r.qty);
     } else if (r.kind === "close") {
+      ensure(r.site === activeSite, "Sede del cierre no coincide con el catálogo activo.");
       ensure(text(r.site,48,true) && text(r.owner,100,true) && text(r.note,2000,true) && Array.isArray(r.rows) && r.rows.length === catalog.size && counts.size === catalog.size && new Set(r.rows.map(x => x?.[0])).size === catalog.size, "Corte incompleto o inválido.");
       for (const row of r.rows) {
         const item = catalog.get(row?.[0]);
