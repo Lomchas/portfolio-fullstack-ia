@@ -12,8 +12,8 @@ Cliente sin dependencias, servido por el mismo proceso que la API en `http://127
 
 ## Pruebas
 ```sh
-node --test enterprise_platform/web/client.test.mjs
+node --test enterprise_platform/web/client.test.mjs enterprise_platform/web/app.test.mjs
 ```
-Los tests del cliente aíslan el contrato HTTP (fetch simulado), no sustituyen las pruebas de servidor ni E2E. Prueba manual: repetir los pasos previos desde /, probar 2 ventanas supervisoras y revisar el conflicto tras asignar el mismo registro; simular pérdida de conexión y recuperar; probar teclado, foco, lectura de errores y pantalla estrecha. No persiste token, registros ni operaciones pendientes al recargar; esa limitación es intencional para esta fase de piloto y no es una solución offline.
+Los tests del cliente aíslan el contrato HTTP (fetch simulado); los tests del estado y del DOM mínimo ejercitan los manejadores reales de login, doble envío, reintento idéntico, pérdida de actualización, descarte y logout frente a una respuesta tardía. Un error de actualización deja las mutaciones bloqueadas hasta recuperar el listado. Las regiones de estado y error permanecen en el DOM. No sustituyen las pruebas de servidor, navegador real, lector de pantalla ni E2E. Prueba manual: repetir los pasos previos desde /, probar 2 ventanas supervisoras y revisar el conflicto tras asignar el mismo registro; simular pérdida de conexión y recuperar; probar teclado, foco, lectura de errores y pantalla estrecha. No persiste token, registros ni operaciones pendientes al recargar; esa limitación es intencional para esta fase de piloto y no es una solución offline.
 
 El frontend nunca envía tenantId ni confía en roles para autorizar: los permisos y el aislamiento deben ser impuestos por la API. Sin servicios de pago.
