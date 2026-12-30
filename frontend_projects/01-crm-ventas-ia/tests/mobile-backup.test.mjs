@@ -30,3 +30,16 @@ test("Respaldo vacío válido y payload nulo rechazado",()=>{
   assert.deepEqual(decodeBackup(json("campo",[]),"campo"),[]);
   assert.throws(()=>decodeBackup(json("campo",[null]),"campo"),/Formato/);
 });
+
+test("Conteo rechaza colisiones cronológicas sin corregir el archivo",()=>{
+  const bad=history.map((r,i)=>i===2?{...r,time:history[1].time}:r);
+  assert.throws(()=>decodeBackup(json("conteo",bad),"conteo"),/Colisión/);
+  assert.throws(()=>encodeBackup("conteo",bad),/Colisión/);
+  assert.equal(bad[2].time,bad[1].time);
+});
+test("Conteo exige que el cierre pertenezca al catálogo activo",()=>{
+  assert.throws(()=>decodeBackup(json("conteo",[...history.slice(0,5),{...history[5],site:"Otra"}]),"conteo"),/Sede/);
+  const sample=[movement(1,"add",{code:"77001",qty:16}),movement(2,"add",{code:"77002",qty:12}),movement(3,"add",{code:"77003",qty:24}),movement(4,"close",{site:"Inventario de ejemplo",owner:"QA",note:"Sin diferencias",rows:[["77001","Café de origen",16,16,0],["77002","Granola",12,12,0],["77003","Café frío",24,24,0]]})];
+  assert.deepEqual(decodeBackup(encodeBackup("conteo",sample),"conteo"),sample);
+  assert.throws(()=>decodeBackup(json("conteo",[...sample.slice(0,3),{...sample[3],site:"Otra"}]),"conteo"),/Sede/);
+});
