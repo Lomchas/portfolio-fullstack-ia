@@ -41,7 +41,7 @@ docs/                        Casos, producto, arquitectura, QA y seguridad
 
 Las ocho demos comparten el dominio y artefacto Next del CRM, no comparten una base empresarial. Las API públicas de cálculo son sin estado, usan los mismos motores que la interfaz y deben probarse con datos ficticios. Las PWA guardan datos localmente mediante IndexedDB; no sincronizan con el piloto ni con otros equipos. El CRM mantiene datos del navegador y sus roles son filtros de demostración, no autenticación server-side. Guardia y Abasto exportan/restauran explícitamente sesiones; no hay tareas programadas activas.
 
-El piloto `enterprise_platform` usa Python estándar y SQLite WAL. Un token local de muestra determina empresa/rol/sede; no se confía en un tenant enviado por el cliente. Reportar crea una única incidencia transaccional. El flujo v3 separa cuatro transiciones: reporte (`open`), asignación por supervisor (`assigned`), declaración de corrección por el actor asignado (`corrected`) y verificación por supervisor distinto de quien corrigió (`closed`). Los comandos exigen revisión e idempotencia; no se puede reasignar después de declarar ni verificar la propia corrección. El auditor tiene lectura de cola/bitácora. El reloj del cliente (`detectedAt`) es distinto de la recepción (`receivedAt`), declaración (`correctedAt`) y verificación (`verifiedAt`) del servidor. La bitácora se guarda con el cambio. La migración v3 es explícita a un archivo nuevo mediante SQLite backup, conserva fuentes e históricos, y no inventa el corrector de los cierres antiguos. Es una prueba local, no un servicio habilitado en Vercel, y no recibe fotos, datos personales ni colas offline de las PWA.
+El piloto `enterprise_platform` usa Python estándar y SQLite WAL. Un token local de muestra determina empresa/rol/sede; no se confía en un tenant enviado por el cliente. Reportar crea una única incidencia transaccional. El flujo v3 separa cuatro transiciones: reporte (`open`), asignación por supervisor (`assigned`), declaración de corrección por el actor asignado (`corrected`) y verificación por supervisor distinto de quien corrigió (`closed`). Los comandos exigen revisión e idempotencia; no se puede reasignar después de declarar ni verificar la propia corrección. El auditor tiene lectura de cola/bitácora. El reloj del cliente (`detectedAt`) es distinto de la recepción (`receivedAt`), declaración (`correctedAt`) y verificación (`verifiedAt`) del servidor. La bitácora se guarda con el cambio. La cola paginada del candidato usa 50 registros por página en UI, filtros autorizados de servidor y totales de todo el ámbito filtrado; prioriza activos y críticos. Cada página es una consulta actual y no una instantánea global; el cursor expira tras reiniciar el proceso. La migración v3 es explícita a un archivo nuevo mediante SQLite backup, conserva fuentes e históricos, y no inventa el corrector de los cierres antiguos. Es una prueba local, no un servicio habilitado en Vercel, y no recibe fotos, datos personales ni colas offline de las PWA.
 
 ## Ejecutar y verificar (sin servicios pagos)
 
@@ -69,7 +69,7 @@ El piloto empresarial se ejecuta en otra terminal desde la raíz del repo:
 
 ```sh
 cd enterprise_platform
-python3 -m unittest -v test_pilot test_http_hardening
+python3 -m unittest discover -v
 python3 server.py seed --db pilot.sqlite
 python3 server.py serve --db pilot.sqlite
 ```
