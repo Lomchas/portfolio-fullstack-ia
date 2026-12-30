@@ -22,7 +22,7 @@ Una pyme no necesita necesariamente nueve aplicaciones. Necesita que cada excepc
 | Comprador | Reponer cantidades justificadas y respetar presupuesto | Jefe de compras | Demanda, tránsito y costo no fiables |
 | Vendedor/jefe comercial | Dar seguimiento oportuno a oportunidades | Dueño/jefe ventas | Disciplina de registro y permisos |
 
-**Evidencia disponible:** [README](../README.md), [casos reproducibles](CASOS.md) y código de cada módulo describen tareas y mecanismos técnicos. Ejemplos y cifras son sintéticos; no hay entrevistas, contratos, despliegues en clientes ni reducción de tiempos demostrados aquí. Los problemas anteriores son hipótesis de mercado, aunque sean plausibles. El antecedente de tareas contables y operativas manuales motiva investigar, no demuestra demanda del producto. Las mejoras en ramas de desarrollo no equivalen a producción ni implican que los enlaces de demo hayan sido actualizados.
+**Evidencia disponible (actualizada en Sprint 3):** [README](../README.md), [casos reproducibles](CASOS.md) y código de cada módulo describen tareas y mecanismos técnicos. Ejemplos y cifras son sintéticos; no hay entrevistas, contratos, despliegues en clientes ni reducción de tiempos demostrados aquí. Los problemas anteriores son hipótesis de mercado, aunque sean plausibles. El antecedente de tareas contables y operativas manuales motiva investigar, no demuestra demanda del producto. Las mejoras en ramas de desarrollo no equivalen a producción ni implican que los enlaces de demo hayan sido actualizados. El candidato local Campo→Guardia es una prueba técnica de segregación de funciones, no evidencia de ventas, aceptación del cliente ni reducción de errores en campo.
 
 ## 2. Historias, aceptación y demo
 
@@ -93,6 +93,14 @@ Leyenda: **actual** = capacidad descrita en la versión base; **en desarrollo** 
 - **Demo:** revisar pendientes por vencimiento → importar Campo → filtrar Calidad → asignar → exportar turno y comprobar el ID en Campo.
 - **Métrica:** casos abiertos con responsable y plazo / total, vencidos al cierre / abiertos, duplicados conflictivos detectados y minutos de preparación del relevo.
 
+### Campo→Guardia · vertical centralizada local, separada de las PWA
+
+- **Valor:** distinguir una excepción reportada, su responsable, declaración de corrección y revisión independiente. Evita que «corregido» e inspección verificada se traten como sinónimos.
+- **Actual en candidato Sprint 3:** piloto Python/SQLite WAL y UI, dos empresas y dos sedes por empresa en la semilla sintética, permisos server-side por empresa/sede/rol, agregado transaccional, revisión monotónica, idempotencia y bitácora. La cola paginada del candidato prioriza activos/críticos y permite filtros de servidor; los totales corresponden al ámbito autorizado filtrado. Es consulta de datos vivos, no captura global. Reporte por operario/supervisor → asignación por supervisor → declaración por actor asignado → verificación por supervisor distinto del corrector. El auditor sólo consulta. No se reasigna después de corregir; no hay reapertura. La declaración no es evidencia física; sigue requerida revisión humana.
+- **Aceptación:** crear un caso, intentar cierre prematuro (impedido), asignar, declarar corrección, intentar verificación por corrector (impedida), verificar con otro supervisor y consultar cuatro eventos ordenados. Probar reintento de declaración con respuesta perdida, conflicto de revisión, otro tenant/sede, acceso del auditor sin mutación, y recuperación/migración explícita v3 hacia una copia sin modificar origen ni atribuir cierres antiguos. Referencia técnica: [API local](../enterprise_platform/README.md).
+- **Demo:** login de ensayo como operador → reporte, supervisor → asignación, operador → corrección, supervisor distinto → verificación, auditor → bitácora. Filtro de corregidos separa revisiones pendientes del cierre. Tokens se guardan en memoria, las PWA y esta vertical no están sincronizadas.
+- **Métrica a validar:** proporción de correcciones declaradas con revisión independiente, tiempo entre recepción/declaración/verificación, excepciones bloqueadas por rol/revisión y recuperación exitosa de datos. Ninguno es un resultado de negocio probado.
+
 ### Abasto · reposición con presupuesto
 
 - **Valor:** comprar cantidades justificadas por cobertura, empaque, tránsito y presupuesto, no por intuición.
@@ -116,6 +124,7 @@ Leyenda: **actual** = capacidad descrita en la versión base; **en desarrollo** 
 | Etapa | Usuarios y datos | Incluye | Excluye | Salida |
 |---|---|---|---|---|
 | Demo de portafolio | Autor, reclutador; sintéticos | Guion realista, motor, errores, exportación, pruebas | Datos privados, promesas SLA, compra/venta real | Evidencia ejecutable y reproducible |
+| Piloto técnico local Campo→Guardia (actual) | Dos empresas simuladas y roles de ensayo; sin clientes | Reporte→asignación→declaración→verificación independiente, aislamiento probado en fixtures, backup/restore y migración v3 explícita | Identidad productiva, TLS, sincronización offline, datos reales, SLA | Resultados técnicos asociados al SHA; no aceptación comercial |
 | Piloto individual | 1 negocio, 1 responsable, datos aprobados y desidentificados localmente | Plantillas, comparación con proceso actual, recuperación/exportación manual, asistencia | Multiusuario, servicios pagos, integración automática | Un proceso medido y entrevista de cierre |
 | MVP | 2–3 negocios autorizados, perfiles diferenciados | Una herramienta prioritaria, almacenamiento y respaldos acordes al riesgo, permisos, auditoría, import/export durable | Suite completa, IA generativa necesaria, ERP autónomo | Repetibilidad, consentimiento y al menos una señal de pago real |
 | Producto | Clientes según contrato y capacidad | Aislamiento, seguridad, monitorización, soporte, retención y recuperación, accesibilidad, escalabilidad medida | Garantías de ahorro no probadas y automatización irreversible sin revisión | Go/no-go de producción y operación |
@@ -132,7 +141,7 @@ Prioridad editorial, no mercado validado. Ponderación inicial: frecuencia/grave
 | P1 · semanas 1–2 | Discovery en Reconix y CRM; Norte/Abasto como alternativa multisede | Tareas recurrentes medibles y pilotos operables sin API paga | Product + Daniel | 3 entrevistas por segmento, observar al menos un proceso por segmento, comparar sustitutos existentes, matriz de impacto respaldada |
 | P2 · semanas 3–4 | Un piloto del problema mejor evidenciado | Evitar construir nueve MVP sin clientes | Product + UX + dev + QA | Baseline, muestras auditadas, 2 usuarios prueban sin instructor y sin pérdida de datos, decisión de continuar |
 | P3 · semanas 5–8 (condicional) | MVP de una herramienta y respaldo/roles/auditoría | Sólo si se confirma recurrencia y voluntad de pagar | Tech lead + seguridad + Product | Pruebas reales, permisos, restauración y soporte; un piloto pagado si el cliente decide contratar |
-| P4 · después de señales | Campo–Guardia, Norte–Abasto, Conteo u otra integración; Ruta/Órbita según demanda | Validar flujo genuino antes de centralizar | Producto + operaciones | Menos doble digitación, costos unitarios reales y validación de escalar |
+| P4 · después de señales | Evolucionar Campo–Guardia desde piloto técnico a operativo si hay demanda; Norte–Abasto, Conteo u otra integración; Ruta/Órbita según demanda | Validar flujo genuino antes de centralizar | Producto + operaciones | Menos doble digitación, costos unitarios reales y validación de escalar |
 
 **Discovery:** pedir al participante autorización para observar un ciclo representativo y registrar sólo mediciones agregadas; ¿cuándo fue la última vez que sucedió?, ¿cómo lo resuelve hoy?, ¿cuánto tiempo y dinero exige?, ¿qué errores no puede tolerar?, ¿qué tendría que pasar para cambiar? No conducir entrevistas con una solución decidida. Comparar con Excel, ERP actual y funciones ya contratadas; si la herramienta existente resuelve igual, descartar o reenfocar.
 
