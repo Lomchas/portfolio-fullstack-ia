@@ -146,15 +146,21 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const fallback = {...initialState(), hydrated:true};
-    const result = readCrmStorage(() => localStorage, fallback, sanitize);
-    if (result.kind === "unavailable") setMode("unavailable");
-    else {
-      expected.current = result.raw; original.current = result.raw; setHasOriginal(result.raw !== null);
-      setMode(result.kind === "invalid" ? "invalid" : "ready");
-    }
-    baseline.current = serializeCrm(result.state);
-    rawDispatch({type:"HYDRATE",state:result.state});
+    let active = true;
+    // Read after mount, never during server rendering. Cancel the first StrictMode pass.
+    queueMicrotask(() => {
+      if (!active) return;
+      const fallback = {...initialState(), hydrated:true};
+      const result = readCrmStorage(() => localStorage, fallback, sanitize);
+      if (result.kind === "unavailable") setMode("unavailable");
+      else {
+        expected.current = result.raw; original.current = result.raw; setHasOriginal(result.raw !== null);
+        setMode(result.kind === "invalid" ? "invalid" : "ready");
+      }
+      baseline.current = serializeCrm(result.state);
+      rawDispatch({type:"HYDRATE",state:result.state});
+    });
+    return () => { active = false; };
   }, [setMode]);
 
   const persist = useCallback((next: CrmState, retry = false) => {
