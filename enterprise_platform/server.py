@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -45,9 +46,68 @@ def open_db(path):
 
 
 def init(path):
-    with open_db(path) as conn:
+    conn=open_db(path)
+    try:
+        version=conn.execute('PRAGMA user_version').fetchone()[0]
+        if version not in (0,1,2):
+            raise RuntimeError(f'Unsupported schema version {version}')
+        # v0 was the original unversioned schema; v1 is its explicit baseline.
         conn.executescript((BASE/'schema.sql').read_text())
         conn.execute('PRAGMA journal_mode=WAL')
+        conn.execute('BEGIN IMMEDIATE')
+        version=conn.execute('PRAGMA user_version').fetchone()[0]
+        if version in (0,1):
+            conn.execute('ALTER TABLE incidents ADD COLUMN received_at TEXT')
+            conn.execute("""UPDATE incidents SET received_at=(SELECT occurred_at FROM audit_events e
+                WHERE e.tenant_id=incidents.tenant_id AND e.incident_id=incidents.id
+                AND e.version=1 AND e.event_type='campo.hallazgo.reportado.v1')""")
+            if conn.execute('SELECT 1 FROM incidents WHERE received_at IS NULL LIMIT 1').fetchone():
+                raise RuntimeError('Migration blocked: incident without original report audit timestamp')
+            conn.execute("""CREATE TRIGGER received_at_required BEFORE INSERT ON incidents
+                WHEN NEW.received_at IS NULL BEGIN SELECT RAISE(ABORT,'received_at required'); END""")
+            conn.execute("""CREATE TRIGGER received_at_immutable BEFORE UPDATE OF received_at ON incidents
+                WHEN NEW.received_at IS NOT OLD.received_at BEGIN SELECT RAISE(ABORT,'received_at immutable'); END""")
+            conn.execute('PRAGMA user_version=2')
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def sqlite_snapshot(source,destination):
+    """Copy a consistent SQLite snapshot, including committed WAL data, without overwriting."""
+    source=Path(source).resolve(strict=True)
+    if not source.is_file():
+        raise ValueError('Source must be a SQLite file')
+    destination=Path(destination).absolute()
+    original=sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)
+    dest=None
+    created=False
+    try:
+        fd=os.open(destination,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+        created=True
+        os.close(fd)
+        dest=sqlite3.connect(destination)
+        original.backup(dest)
+        if dest.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
+            raise RuntimeError('Snapshot failed integrity check')
+        if dest.execute('PRAGMA foreign_key_check').fetchone() is not None:
+            raise RuntimeError('Snapshot failed foreign key check')
+        version=dest.execute('PRAGMA user_version').fetchone()[0]
+        tables={row[0] for row in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if version not in (0,1,2) or not {'tenants','sites','actors','memberships','incidents','commands','audit_events'}<=tables:
+            raise RuntimeError('Not a recognized pilot database')
+        dest.execute('PRAGMA journal_mode=DELETE')
+        dest.close(); dest=None
+    except Exception:
+        if dest: dest.close()
+        if created:
+            destination.unlink(missing_ok=True)
+        raise
+    finally:
+        original.close()
 
 
 def seed(path):
@@ -121,7 +181,7 @@ def timestamp(value):
 
 
 def item(row):
-    return dict(id=row['id'],siteId=row['site_id'],category=row['category'],priority=row['priority'],detectedAt=row['detected_at'],status=row['status'],assignee=row['assignee'],version=row['version'],verifiedAt=row['verified_at'])
+    return dict(id=row['id'],siteId=row['site_id'],category=row['category'],priority=row['priority'],detectedAt=row['detected_at'],receivedAt=row['received_at'],status=row['status'],assignee=row['assignee'],version=row['version'],verifiedAt=row['verified_at'])
 
 
 def incident(conn,actor,id_):
@@ -176,16 +236,16 @@ def command(conn,actor,path,data,key,correlation):
         if conn.execute('SELECT 1 FROM incidents WHERE tenant_id=? AND id=?',(t,id_)).fetchone():
             incident(conn,actor,id_) # hide an existing ID outside the actor's sites
             raise Problem(409,'duplicate_finding','Finding already exists')
-        conn.execute('INSERT INTO incidents VALUES (?,?,?,?,?,?,?,NULL,1,NULL)',(t,id_,site,data['category'],data['priority'],data['detectedAt'],'open'))
+        conn.execute('INSERT INTO incidents(tenant_id,id,site_id,category,priority,detected_at,status,assignee,version,verified_at,received_at) VALUES (?,?,?,?,?,?,?,NULL,1,NULL,?)',(t,id_,site,data['category'],data['priority'],data['detectedAt'],'open',utc_now()))
         row=incident(conn,actor,id_)
-        kind='campo.hallazgo.reportado.v1'; details={'siteId':site,'category':data['category'],'priority':data['priority'],'detectedAt':data['detectedAt']}; status=201
+        kind='campo.hallazgo.reportado.v1'; details={'siteId':site,'category':data['category'],'priority':data['priority'],'detectedAt':data['detectedAt'],'receivedAt':row['received_at']}; status=201
     else:
         if row['version']!=data['version']:
             raise Problem(409,'version_conflict','Refresh before retry',currentVersion=row['version'])
         if row['status']=='closed':
             raise Problem(409,'closed_incident','Closed incident cannot change')
         if action=='assign':
-            conn.execute("UPDATE incidents SET assignee=?,status='assigned',version=version+1 WHERE tenant_id=? AND id=?",(assignee,t,id_))
+            changed=conn.execute("UPDATE incidents SET assignee=?,status='assigned',version=version+1 WHERE tenant_id=? AND id=? AND version=?",(assignee,t,id_,data['version']))
             kind='guardia.incidencia.asignada.v1'; details={'assignee':assignee}
         else:
             if row['status']!='assigned':
@@ -193,8 +253,10 @@ def command(conn,actor,path,data,key,correlation):
             if row['assignee']==a:
                 raise Problem(403,'separation_of_duties','Assignee cannot verify own correction')
             verified=utc_now()
-            conn.execute("UPDATE incidents SET verified_at=?,status='closed',version=version+1 WHERE tenant_id=? AND id=?",(verified,t,id_))
+            changed=conn.execute("UPDATE incidents SET verified_at=?,status='closed',version=version+1 WHERE tenant_id=? AND id=? AND version=?",(verified,t,id_,data['version']))
             kind='campo.hallazgo.verificado.v1'; details={'result':'corrected','verifiedAt':verified}
+        if changed.rowcount!=1:
+            raise Problem(409,'version_conflict','Refresh before retry',currentVersion=incident(conn,actor,id_)['version'])
         row=incident(conn,actor,id_); status=200
     event(conn,actor,row,kind,correlation,details)
     response={'incident':item(row)}
@@ -213,7 +275,7 @@ def read(conn,actor,path):
         rows=conn.execute("SELECT DISTINCT members.actor_id FROM memberships mine JOIN memberships members ON members.tenant_id=mine.tenant_id AND members.site_id=mine.site_id JOIN actors users ON users.tenant_id=members.tenant_id AND users.id=members.actor_id WHERE mine.tenant_id=? AND mine.actor_id=? AND users.role IN ('operator','supervisor') ORDER BY members.actor_id",(t,a))
         return 200,{'items':[r[0] for r in rows]}
     if path==API+'/incidents':
-        rows=conn.execute('SELECT i.* FROM incidents i JOIN memberships m ON m.tenant_id=i.tenant_id AND m.site_id=i.site_id WHERE i.tenant_id=? AND m.actor_id=? ORDER BY detected_at DESC,i.id LIMIT ?',(t,a,MAX_LIST+1)).fetchall()
+        rows=conn.execute('SELECT i.* FROM incidents i JOIN memberships m ON m.tenant_id=i.tenant_id AND m.site_id=i.site_id WHERE i.tenant_id=? AND m.actor_id=? ORDER BY received_at DESC,i.id LIMIT ?',(t,a,MAX_LIST+1)).fetchall()
         return 200,{'items':[item(r) for r in rows[:MAX_LIST]],'truncated':len(rows)>MAX_LIST}
     m=re.fullmatch(API+r'/incidents/([^/]+)/audit',path)
     if m:
@@ -304,7 +366,11 @@ def make_server(path,port=8090):
 
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('action',choices=['seed','serve']); p.add_argument('--db',default=str(BASE/'pilot.sqlite')); p.add_argument('--port',type=int,default=8090); args=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('action',choices=['seed','serve','backup','restore']); p.add_argument('--db',default=str(BASE/'pilot.sqlite')); p.add_argument('--port',type=int,default=8090); p.add_argument('--output'); args=p.parse_args()
+    if args.action in ('backup','restore'):
+        if not args.output: p.error('--output is required for backup/restore')
+        sqlite_snapshot(args.db,args.output)
+        print('Verified SQLite snapshot written: '+args.output); return
     if args.action=='seed':
         print(json.dumps(seed(args.db),indent=2)); return
     with make_server(args.db,args.port) as server:
