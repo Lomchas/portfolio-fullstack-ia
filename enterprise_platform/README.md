@@ -18,7 +18,7 @@ Abre http://127.0.0.1:8090/ si el frontend está integrado. Sin la carpeta web, 
 
 - `demo-a`, `demo-b`: actores `operator` (operario), `supervisor` (supervisor), `auditor` (auditor) en `dock-1`; `other-site` (supervisor) en `dock-2`.
 - El token determina empresa, actor y rol. Las membresías de sede se verifican en el servidor. Nunca aceptar tenant del cuerpo.
-- Operario/supervisor reportan; supervisor asigna a un operario/supervisor de la misma sede. Supervisor verifica resultado corregido si ya está asignado y no verifica su propia corrección. Auditor lee la cola y bitácora.
+- Operario/supervisor reportan; supervisor asigna a un operario/supervisor de la misma sede. El actor asignado declara corrección; supervisor diferente del corrector verifica. No se reasigna una vez declarada la corrección. Auditor lee la cola y bitácora.
 - Hallazgo e incidencia comparten ID y agregado; creación atómica, no se duplica una incidencia en Guardia. No confundir con sistema de colas/eventos distribuido. La bitácora de eventos representa contratos mínimos de dominio; no hay worker/outbox ni entrega a sistemas externos.
 
 ## API JSON v1
@@ -34,10 +34,11 @@ Todos los endpoints salvo health requieren `Authorization: Bearer TOKEN`. Los co
 | GET /api/v1/incidents | ninguna | 200 {items:[incident],truncated}; máximo 200 más recientes por receivedAt de servidor, no paginación todavía |
 | POST /api/v1/findings | {id,siteId,category,priority,detectedAt} | 201 {incident} |
 | POST /api/v1/incidents/{id}/assign | {version,assignee} | 200 {incident} |
+| POST /api/v1/findings/{id}/correct | {version,result:"corrected"} | 200 {incident} |
 | POST /api/v1/findings/{id}/verify | {version,result:"corrected"} | 200 {incident} |
 | GET /api/v1/incidents/{id}/audit | supervisor/auditor | 200 {items:[event]} |
 
-Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, critical. detectedAt UTC ISO con Z (reloj de cliente no verificado; no se utiliza para autorización). Incident: id,siteId,category,priority,detectedAt,receivedAt (UTC independiente, inmutable y asignado por servidor),status(open/assigned/closed),assignee nullable,version,verifiedAt nullable. Auditoría: schemaVersion,eventId,tenantId,aggregateId,aggregateVersion,eventType,occurredAt UTC de servidor,correlationId,actorId,details mínimos. Errores: {error:{code,message,currentVersion?},correlationId}; 401 token ausente/incorrecto, 403 rol/segregación, 404 inexistente/ajeno, 409 conflicto, 413 límite 8 KiB, 415 MIME, 422 esquema, 503 fallo de almacenamiento. No se muestran trazas internas al cliente. Las peticiones con cabeceras de seguridad/encuadre duplicadas o transferencia chunked se rechazan; cuerpo truncado 400, espera de cuerpo agotada 408 (timeout de inactividad de 10 s), error inesperado 500. El registro local de fallos contiene sólo correlación, código HTTP y código fijo, sin URLs, cabeceras, identidad, cuerpos ni mensajes de excepción. No sustituye monitoreo ni protección contra abuso de conexiones de producción.
+Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, critical. detectedAt UTC ISO con Z (reloj de cliente no verificado; no se utiliza para autorización). Incident: id,siteId,category,priority,detectedAt,receivedAt (UTC independiente, inmutable y asignado por servidor),status(open/assigned/corrected/closed),assignee nullable,corrector nullable,correctedAt nullable (UTC servidor),version,verifiedAt nullable. Auditoría: schemaVersion,eventId,tenantId,aggregateId,aggregateVersion,eventType,occurredAt UTC de servidor,correlationId,actorId,details mínimos. Errores: {error:{code,message,currentVersion?},correlationId}; 401 token ausente/incorrecto, 403 rol/segregación, 404 inexistente/ajeno, 409 conflicto, 413 límite 8 KiB, 415 MIME, 422 esquema, 503 fallo de almacenamiento. No se muestran trazas internas al cliente. Las peticiones con cabeceras de seguridad/encuadre duplicadas o transferencia chunked se rechazan; cuerpo truncado 400, espera de cuerpo agotada 408 (timeout de inactividad de 10 s), error inesperado 500. El registro local de fallos contiene sólo correlación, código HTTP y código fijo, sin URLs, cabeceras, identidad, cuerpos ni mensajes de excepción. No sustituye monitoreo ni protección contra abuso de conexiones de producción.
 
 ## Guion reproducible
 
@@ -50,8 +51,8 @@ Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, 
 
 3. Guardar la clave del comando y repetir el POST: mismo 201 y una única incidencia. En cola de demo-b/operator el ID no aparece. La misma ID puede utilizarse en otra empresa y sus datos permanecen separados.
 4. Cambiar al token de demo-a/supervisor. Asignar con nueva clave y cuerpo `{"version":1,"assignee":"operator"}`; status assigned y versión 2.
-5. Repetir con nueva clave y versión 1: conflicto 409 con currentVersion=2. Verificar usando otra clave y `{"version":2,"result":"corrected"}`; status closed, versión 3.
-6. Reiniciar el proceso conservando la BD y comprobar cola y tres eventos auditables usando supervisor/auditor.
+5. Repetir con nueva clave y versión 1: conflicto 409 con currentVersion=2. Con token de demo-a/operator, POST correct usando otra clave y `{"version":2,"result":"corrected"}`; status corrected, versión 3. No permite reasignar. Volver a token supervisor y POST verify con otra clave y `{"version":3,"result":"corrected"}`; status closed, versión 4.
+6. Reiniciar el proceso conservando la BD y comprobar cola y cuatro eventos auditables usando supervisor/auditor.
 7. El actor other-site no encuentra el ID, y el operario no puede asignar ni verificar.
 
 ## Verificación
@@ -60,11 +61,21 @@ Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, 
 python3 -m unittest -v test_pilot test_http_hardening
 ```
 
-Ejecuta un servidor HTTP real en loopback, base SQLite temporal en disco, dos empresas/sedes, 100 reintentos concurrentes, recuperación tras reinicio, matriz de acceso y roles, verificación separada, conflictos de versiones e idempotencia, rechazo de JSON inválido, fallo de auditoría inyectado, fecha cliente futura vs recepción de servidor, migración desde v0, y backup/restore vía CLI de WAL activo con protección contra sobrescritura. El cambio, auditoría y comando confirmado están dentro de una transacción; ante fallo se revierte todo. SQLite impide cambios/borrados directos de la auditoría mediante triggers; un administrador de archivos puede modificar el esquema, **no es una garantía de inmutabilidad**.
+Ejecuta un servidor HTTP real en loopback, base SQLite temporal en disco, dos empresas/sedes, 100 reintentos concurrentes, recuperación tras reinicio, matriz de acceso y roles, verificación separada, conflictos de versiones e idempotencia, rechazo de JSON inválido, fallo de auditoría inyectado, fecha cliente futura vs recepción de servidor, migración a copia v3 desde v0/v2 y replays antiguos, carrera de corrección versus reasignación, y backup/restore vía CLI de WAL activo con protección contra sobrescritura. El cambio, auditoría y comando confirmado están dentro de una transacción; ante fallo se revierte todo. SQLite impide cambios/borrados directos de la auditoría mediante triggers; un administrador de archivos puede modificar el esquema, **no es una garantía de inmutabilidad**.
 
 ## Tiempo de servidor y migración
 
-El esquema SQLite pasa de original sin versión (user_version=0) a versión 2. Antes de abrir una base antigua se recomienda crear un respaldo por CLI. La migración transaccional añade received_at, rellena sólo a partir del evento de auditoría original reportado (hora de servidor) y se detiene/revierte si falta ese evento; no usa ni reescribe detectedAt. En nuevas altas, receivedAt es generado por el servidor, inmutable. El orden de lectura usa receivedAt para que un reloj cliente adelantado no desplace indefinidamente casos nuevos. No se utiliza como prueba de hora real del hallazgo o SLA. Respuestas idempotentes almacenadas antes de v2 se preservan exactamente; en ese caso receivedAt puede no estar presente en el replay, pero sí en una lectura actualizada.
+El esquema SQLite actual es **user_version=3**, con campos corrector/corrected_at y estado corrected. Una base anterior no arranca automáticamente; el servidor no modifica su esquema. Para migrar detener escrituras en la fuente, obtener una copia nueva consistente y trabajar sólo sobre ella:
+
+```sh
+python3 server.py migrate --db pilot-v2.sqlite --output pilot-v3.sqlite
+python3 server.py serve --db pilot-v3.sqlite
+```
+
+El comando usa SQLite Connection.backup() con validación de integridad y claves foráneas; transforma sólo el destino nuevo dentro de una transacción, comprueba invariantes y conserva bitácora, tokens, versiones y respuestas idempotentes originales. Si falla, elimina la nueva copia y no modifica la fuente. Nunca sobreescribe destinos existentes. Versiones 0/1 también admitidas si el evento original de reporte permite recuperar received_at; si no hay evidencia suficiente, se rechaza la migración. Los casos históricos cerrados conservan corrector/correctedAt nulos: el sistema anterior no registraba la declaración y no se inventa quién la hizo. Los replays antiguos se devuelven exactamente, incluso si no tienen campos nuevos; leer cola para estado actual. Las altas nuevas usan hora de servidor para receivedAt, correctedAt y verifiedAt. detectedAt queda como hora declarada del cliente, no prueba de SLA. El orden de la cola utiliza receivedAt.
+
+Política v3: open → assigned (supervisor) → corrected (sólo actor asignado) → closed (supervisor distinto del corrector). assigned permite reasignar con revisión actual; una corrección declarada es inmutable y no se permite reasignar/retroceder. El cierre no puede verificarse a sí mismo aunque el corrector tenga rol supervisor; cualquier nuevo comando exige revisión actual. La asignación/corrección concurrente de la misma versión admite sólo un ganador. Los eventos de declaración `campo.hallazgo.corregido.v1` registran actor, UTC y resultado; la verificación añade corrector al evento. Una corrección declarada no equivale a evidencia fotográfica ni revisión de calidad real. No hay reapertura/rectificación; casos donde se reportó mal la corrección requieren procedimiento futuro. El UI v2 no es compatible con la nueva transición: integrar la revisión frontend correspondiente antes de publicar.
+
 
 ## Respaldo y restauración local
 
