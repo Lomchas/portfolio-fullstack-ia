@@ -41,7 +41,7 @@ docs/                        Casos, producto, arquitectura, QA y seguridad
 
 Las ocho demos comparten el dominio y artefacto Next del CRM, no comparten una base empresarial. Las API públicas de cálculo son sin estado, usan los mismos motores que la interfaz y deben probarse con datos ficticios. Las PWA guardan datos localmente mediante IndexedDB; no sincronizan con el piloto ni con otros equipos. El CRM mantiene datos del navegador y sus roles son filtros de demostración, no autenticación server-side. Guardia y Abasto exportan/restauran explícitamente sesiones; no hay tareas programadas activas.
 
-El piloto `enterprise_platform` usa Python estándar y SQLite WAL. Un token local de muestra determina empresa/rol/sede; no se confía en un tenant enviado por el cliente. Reportar crea una única incidencia transaccional, asignar/confirmar requiere versión y permisos, y la bitácora se guarda con el cambio. El reloj del cliente (`detectedAt`) es distinto de la recepción del servidor (`receivedAt`). Incluye migración de esquema y respaldo/restauración mediante la API de backup de SQLite. Es una prueba local, no un servicio habilitado en Vercel, y no recibe fotos, datos personales ni colas offline de las PWA.
+El piloto `enterprise_platform` usa Python estándar y SQLite WAL. Un token local de muestra determina empresa/rol/sede; no se confía en un tenant enviado por el cliente. Reportar crea una única incidencia transaccional. El flujo v3 separa cuatro transiciones: reporte (`open`), asignación por supervisor (`assigned`), declaración de corrección por el actor asignado (`corrected`) y verificación por supervisor distinto de quien corrigió (`closed`). Los comandos exigen revisión e idempotencia; no se puede reasignar después de declarar ni verificar la propia corrección. El auditor tiene lectura de cola/bitácora. El reloj del cliente (`detectedAt`) es distinto de la recepción (`receivedAt`), declaración (`correctedAt`) y verificación (`verifiedAt`) del servidor. La bitácora se guarda con el cambio. La migración v3 es explícita a un archivo nuevo mediante SQLite backup, conserva fuentes e históricos, y no inventa el corrector de los cierres antiguos. Es una prueba local, no un servicio habilitado en Vercel, y no recibe fotos, datos personales ni colas offline de las PWA.
 
 ## Ejecutar y verificar (sin servicios pagos)
 
@@ -69,7 +69,7 @@ El piloto empresarial se ejecuta en otra terminal desde la raíz del repo:
 
 ```sh
 cd enterprise_platform
-python3 -m unittest -v test_pilot
+python3 -m unittest -v test_pilot test_http_hardening
 python3 server.py seed --db pilot.sqlite
 python3 server.py serve --db pilot.sqlite
 ```
@@ -77,9 +77,13 @@ python3 server.py serve --db pilot.sqlite
 Abre `http://127.0.0.1:8090/` e introduce un token emitido por el comando seed en la pantalla local. Los tokens se imprimen una sola vez; no compartirlos ni copiarlos a Git, URL o capturas. Si ya existe la base, usa un nombre nuevo para otro ensayo. **No abrir el puerto a Internet ni introducir datos de clientes.**
 
 ```sh
-# Desde la raíz, tests del cliente HTTP (fetch simulado)
-node --test enterprise_platform/web/client.test.mjs
+# Desde la raíz: cliente HTTP y manejadores del DOM mínimo (fetch simulado)
+node --test enterprise_platform/web/*.test.mjs
 ```
+
+En el checkout de integración `5a881aeaa8bb046a3684ad25da9b7a0a0069b525` se verificaron 16 pruebas Python de la vertical, 12 pruebas Node y un ensayo JavaScript contra HTTP real del piloto. No equivalen a navegadores físicos, E2E visual, carga ni aceptación comercial. Consulta [QA de release](docs/QA_RELEASE.md) para evidencia y pendientes.
+
+Si tienes una base v0/v1/v2, detén escrituras y ejecuta desde `enterprise_platform` `python3 server.py migrate --db pilot-v2.sqlite --output pilot-v3.sqlite`; sirve la copia nueva después de verificarla. El servidor v3 no modifica ni arranca bases antiguas automáticamente.
 
 Consulta [piloto y API](enterprise_platform/README.md) y [cliente web](enterprise_platform/web/README.md) para reintentos, historial y recuperación SQLite verificada en base separada. No borres bases ni registros de navegador como solución de errores.
 
