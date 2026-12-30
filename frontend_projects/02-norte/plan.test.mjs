@@ -67,3 +67,19 @@ test("reimport exact warehouse snapshot, reject duplicate or malformed SKU", () 
   assert.throws(() => parse(rows.replace("Café", "=1+1")));
   assert.throws(() => parseInventory(rows, ["A", "a", "C"], seed.cost));
 });
+
+test("transaction rejects modified plans, stale revisions and duplicate IDs", () => {
+  const snapshot = { ...seed, history: [], revision: 0 };
+  const result = plan(snapshot, 100, 65);
+  const entry = { id: "transfer-1", factors: [0,0,0], time: "2026-12-30T00:00:00Z",
+    demand: 100, limit: 65, expectedRevision: 0, ...result };
+  const first = apply(snapshot, entry);
+  assert.equal(first.revision, 1);
+  assert.equal(snapshot.revision, 0);
+  assert.deepEqual(snapshot.items, seed.items);
+  assert.throws(() => apply(first, entry), /ya fue confirmado/);
+  assert.throws(() => apply(snapshot, {...entry, expectedRevision: 1}), /cambió/);
+  assert.throws(() => apply(snapshot, {...entry, gain: entry.gain + 1}), /coincide/);
+  assert.throws(() => apply(snapshot, {...entry, moves: [{...entry.moves[0], units: -1}, ...entry.moves.slice(1)]}), /coincide/);
+  assert.throws(() => plan(snapshot, 100, -1));
+});
