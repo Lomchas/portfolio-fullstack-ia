@@ -37,7 +37,8 @@
       </div>
       <section id="pending" class="card pending" hidden><h2>Operación sin confirmación</h2><p id="pending-detail"></p><p class="help">La respuesta se perdió o el servicio no pudo confirmar. El reintento conserva el mismo ID y los datos enviados. Recargar la página elimina esta sesión; primero intenta recuperar la operación.</p><div class="actions"><button id="retry" type="button">Reintentar exactamente</button><button id="cancel-pending" class="secondary" type="button">Descartar y revisar listado</button></div></section>
     </section>
-    <section id="notice" class="notice" aria-live="polite" role="status" hidden></section>
+    <section id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></section>
+    <section id="error-notice" class="notice error" role="alert" aria-atomic="true"></section>
   </main>
   <footer>Datos sintéticos · Sin conexión a sistemas externos · Campo→Guardia, versión local</footer>
 </body>

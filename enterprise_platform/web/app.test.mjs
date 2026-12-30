@@ -1,0 +1,112 @@
+
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {createCommandState,newCommand} from "./client.mjs";
+
+test("command gate blocks duplicates, retries exact command and requires refresh after confirmation",()=>{
+  const gate=createCommandState();
+  const cmd=newCommand("/findings",{id:"synthetic"},"command-id");
+  assert.equal(gate.beginCommand(cmd,"Registrar"),null);
+  const read=gate.beginRead();gate.refreshed(read);gate.finish(read);
+  const first=gate.beginCommand(cmd,"Registrar");
+  assert.ok(first);assert.equal(gate.beginCommand(cmd,"Registrar"),null);
+  gate.uncertain(first);gate.finish(first);
+  const other=newCommand("/findings",{id:"other"},"new-id");
+  assert.equal(gate.beginCommand(other,"Otro"),null);
+  const retry=gate.beginCommand(gate.snapshot.pending.command,gate.snapshot.pending.label);
+  assert.equal(retry.command,cmd);
+  gate.confirmed(retry);gate.finish(retry);
+  assert.equal(gate.snapshot.pending,undefined);
+  assert.equal(gate.beginCommand(other,"Otro"),null);
+  const next=gate.beginRead();gate.refreshed(next);gate.finish(next);
+  assert.ok(gate.beginCommand(other,"Otro"));
+});
+test("discard stays stale; logout invalidates delayed completions and clears pending",()=>{
+  const gate=createCommandState(), cmd=newCommand("/findings",{id:"a"},"key");
+  let read=gate.beginRead();gate.refreshed(read);gate.finish(read);
+  const write=gate.beginCommand(cmd,"Registrar");gate.uncertain(write);gate.finish(write);
+  assert.equal(gate.discard(),true);
+  assert.equal(gate.beginCommand(cmd,"Registrar"),null);
+  read=gate.beginRead();gate.refreshed(read);gate.finish(read);
+  const old=gate.beginCommand(cmd,"Registrar");
+  gate.reset();
+  const newRead=gate.beginRead();gate.uncertain(old);gate.finish(old);gate.refreshed(old);
+  assert.deepEqual(gate.snapshot,{busy:true,pending:undefined,fresh:false});
+  gate.refreshed(newRead);gate.finish(newRead);
+  assert.equal(gate.snapshot.fresh,true);
+});
+test("conflict stays blocked until authoritative refresh and stale tickets cannot reopen state",()=>{
+  const gate=createCommandState(), cmd=newCommand("/incidents/id/assign",{version:1},"key");
+  const read=gate.beginRead();gate.refreshed(read);gate.finish(read);
+  const first=gate.beginCommand(cmd,"Asignar");gate.rejected(first);gate.finish(first);
+  assert.equal(gate.beginCommand(cmd,"Asignar"),null);
+  const next=gate.beginRead();gate.refreshed(next);gate.finish(next);
+  assert.ok(gate.beginCommand(newCommand("/incidents/id/assign",{version:2},"key2"),"Asignar"));
+});
+
+// Minimal DOM contract; no browser package. This exercises the real app event handlers
+// and fake HTTP responses, not layout, accessibility announcement, or native form validation.
+class Node {
+  constructor(tag="div"){this.tagName=tag;this.value="";this.textContent="";this.hidden=false;this.disabled=false;this.events={};this.children=[];this.attrs={};}
+  append(...x){this.children.push(...x);}
+  replaceChildren(...x){this.children=x;}
+  addEventListener(name,fn){this.events[name]=fn;}
+  setAttribute(k,v){this.attrs[k]=v;}
+  querySelector(){return this.button??=new Node("button");}
+  focus(){this.focused=true;}
+  click(){if(!this.disabled)return this.fire("click");}
+  fire(name){return this.events[name]?.({preventDefault(){}});}
+}
+const turn=()=>new Promise(resolve=>setImmediate(resolve));
+const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json"}});
+test("actual UI: double submit, uncertain retry, refresh failure, logout and access status",async()=>{
+  const nodes=new Map(), get=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
+  const formButton=get("create-form").querySelector("button");
+  const globals={document:globalThis.document,fetch:globalThis.fetch,confirm:globalThis.confirm};
+  globalThis.document={getElementById:get,createElement:tag=>new Node(tag),querySelectorAll:s=>s===".metrics dd"?["open","assigned","closed","critical"].map(x=>get(x+"-count")):[formButton]};
+  globalThis.confirm=()=>true;
+  let posts=[], rejectFirst, releaseLast, queueFail=false, holdLast=false, activeToken="fixture-token";
+  globalThis.fetch=async(path,init)=>{
+    if(path.endsWith("/me"))return response({actorId:"operator",tenantId:"demo-a",role:"operator"});
+    if(path.endsWith("/sites"))return response({items:["dock-1"]});
+    if(path.endsWith("/members"))return response({items:["operator"]});
+    if(path.endsWith("/incidents")){if(queueFail)throw Error("offline");return response({items:[]});}
+    if(init.method==="POST"){
+      posts.push({path,body:init.body,key:init.headers.get("Idempotency-Key"),auth:init.headers.get("Authorization")});
+      if(posts.length===1)return new Promise((_,rej)=>{rejectFirst=rej;});
+      if(holdLast)return new Promise(res=>{releaseLast=res;});
+      queueFail=true;
+      return response({incident:{id:"fixture",siteId:"dock-1",category:"quality",priority:"high",status:"open",version:1}},201);
+    }
+    throw Error("unexpected path");
+  };
+  try{
+    const clientSrc=await readFile(new URL("./client.mjs",import.meta.url),"utf8");
+    const appSrc=await readFile(new URL("./app.mjs",import.meta.url),"utf8");
+    const dataURL=src=>"data:text/javascript;base64,"+Buffer.from(src).toString("base64");
+    await import(dataURL(appSrc.replace('"./client.mjs"',JSON.stringify(dataURL(clientSrc)))));
+    get("token").value=activeToken;
+    await get("login-form").fire("submit");
+    assert.equal(get("workspace").hidden,false);assert.equal(formButton.disabled,false);
+    assert.equal(get("token").value,"");
+    get("site").value="dock-1";get("category").value="quality";get("priority").value="high";get("detected").value="2026-12-30T12:00";
+    get("create-form").fire("submit");get("create-form").fire("submit");
+    assert.equal(posts.length,1);assert.equal(formButton.disabled,true);
+    assert.equal(get("workspace").attrs["aria-busy"],"true");
+    rejectFirst(Error("response lost"));await turn();await turn();
+    assert.equal(get("pending").hidden,false);assert.equal(get("retry").disabled,false);
+    assert.match(get("error-notice").textContent,/Sin confirmación/);
+    get("create-form").fire("submit");assert.equal(posts.length,1);
+    get("retry").click();await turn();await turn();
+    assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);
+    assert.equal(get("pending").hidden,true);assert.equal(formButton.disabled,true);
+    assert.match(get("error-notice").textContent,/Operación confirmada/);
+    queueFail=false;await get("refresh").click();assert.equal(formButton.disabled,false);
+    holdLast=true;get("create-form").fire("submit");assert.equal(posts.length,3);
+    get("logout").click();assert.equal(get("workspace").hidden,true);assert.equal(get("pending").hidden,true);
+    releaseLast(response({incident:{id:"late",status:"open",version:1}},201));await turn();await turn();
+    assert.equal(get("workspace").hidden,true);assert.equal(get("incidents").children.length,0);
+    assert.equal(get("token").value,"");assert.equal(get("notice").textContent,"Sesión cerrada.");
+  }finally{Object.assign(globalThis,globals);}
+});

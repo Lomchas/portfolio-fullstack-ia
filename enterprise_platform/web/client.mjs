@@ -54,3 +54,35 @@ export function sortIncidents(items) {
     (priority[a.priority]??9)-(priority[b.priority]??9) ||
     String(a.detectedAt).localeCompare(String(b.detectedAt)) || String(a.id).localeCompare(String(b.id)));
 }
+
+// Single in-memory session command gate, independent from the DOM.
+// Only the active ticket may mutate state; reset invalidates any delayed response.
+export function createCommandState() {
+  let ticket, pending, fresh = false;
+  const valid = t => !!t && t === ticket;
+  return {
+    get snapshot() { return {busy:!!ticket, pending, fresh}; },
+    beginRead() {
+      if (ticket) return null;
+      fresh = false;
+      ticket = Object.freeze({kind:"read"});
+      return ticket;
+    },
+    beginCommand(command,label) {
+      if (ticket || (!fresh && !pending) || (pending && pending.command !== command)) return null;
+      fresh = false;
+      ticket = Object.freeze({kind:"command",command,label});
+      return ticket;
+    },
+    refreshed(t) { if(valid(t)) fresh=true; },
+    confirmed(t) { if(valid(t)) {pending=undefined;fresh=false;} },
+    uncertain(t) { if(valid(t) && t.kind==="command") {pending=Object.freeze({command:t.command,label:t.label});fresh=false;} },
+    rejected(t) { if(valid(t)) {pending=undefined;fresh=false;} },
+    finish(t) { if(valid(t)) ticket=undefined; },
+    discard() {
+      if(ticket || !pending) return false;
+      pending=undefined;fresh=false;return true;
+    },
+    reset() {ticket=undefined;pending=undefined;fresh=false;}
+  };
+}

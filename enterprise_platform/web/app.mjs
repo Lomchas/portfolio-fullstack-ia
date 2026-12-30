@@ -1,28 +1,31 @@
-import {createClient, roles, ApiError, uncertain, newCommand, findingPayload, aggregate, sortIncidents} from "/client.mjs";
+import {createClient, roles, ApiError, uncertain, newCommand, findingPayload, aggregate, sortIncidents, createCommandState} from "./client.mjs";
 const $ = id => document.getElementById(id);
 const client = createClient();
 const labels = {quality:"Calidad",safety:"Seguridad",logistics:"Logística",other:"Otro",low:"Baja",medium:"Media",high:"Alta",critical:"Crítica",open:"Abierto",assigned:"Asignado",closed:"Verificado",operator:"Operador",supervisor:"Supervisor",viewer:"Lectura",auditor:"Auditor"};
-let user, incidents = [], pending, busy = false, epoch = 0, fresh = false, truncated = false;
+const flow = createCommandState();
+let user, incidents = [], epoch = 0, truncated = false;
 const fmt = new Intl.DateTimeFormat("es-CO",{dateStyle:"medium",timeStyle:"short"});
 function date(value) { if (!value) return "—"; const d = new Date(value); return Number.isFinite(d.valueOf()) ? fmt.format(d) : "—"; }
 function localStamp(d = new Date()) { return new Date(d.valueOf()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
 function el(tag, text, cls) { const node = document.createElement(tag); if(text !== undefined) node.textContent = text; if(cls) node.className = cls; return node; }
 function btn(text, cls, handler) { const node = el("button",text,cls); node.type="button";node.addEventListener("click",handler);return node; }
-function notice(text, error=false) { const node=$("notice");node.textContent=text;node.hidden=!text;node.classList.toggle("error",error); }
+function notice(text, error=false) { const node=$(error?"error-notice":"notice"), other=$(error?"notice":"error-notice");other.textContent="";node.textContent=text; }
 function errorMessage(error) {
   if (error instanceof ApiError) return error.message + (error.correlationId ? "\nReferencia: " + error.correlationId : "");
   return "No se pudo contactar al servicio local. Comprueba que está en ejecución.";
 }
 function displayPending() {
+  const {busy,pending,fresh}=flow.snapshot;
+  $("workspace").setAttribute("aria-busy",String(busy));
   $("pending").hidden=!pending; $("pending-detail").textContent=pending?.label || "";
   // Prevent separate operations while an uncertain operation is pending.
   document.querySelectorAll("#create-form button,#incidents button").forEach(b=>b.disabled=busy||!!pending||!fresh);
-  $("retry").disabled=busy; $("cancel-pending").disabled=busy;
+  $("retry").disabled=busy||!pending; $("cancel-pending").disabled=busy||!pending;
   $("refresh").disabled=busy; $("login-form").querySelector("button").disabled=busy;
 }
-function setBusy(value) { busy=value;displayPending(); }
+function finish(ticket) { flow.finish(ticket);displayPending(); }
 function logout(message="Sesión cerrada.") {
-  epoch++; client.clear();user=undefined;incidents=[];pending=undefined;busy=false;fresh=false;truncated=false;
+  epoch++; client.clear();flow.reset();user=undefined;incidents=[];truncated=false;
   $("token").value=""; $("site").value=""; $("detected").value=localStamp();
   $("workspace").hidden=true; $("login-panel").hidden=false;
   $("incidents").replaceChildren();$("site-options").replaceChildren();$("member-options").replaceChildren();$("identity").textContent="";$("pending-detail").textContent="";
@@ -72,11 +75,11 @@ function render() {
   $("incidents").replaceChildren(...(visible.length ? visible.map(card) : [el("p","No hay incidencias para este filtro.","empty")]));
   displayPending();
 }
-async function refresh(sessionEpoch=epoch) {
+async function refresh(sessionEpoch, ticket) {
   const data=await client.incidents();
   if(sessionEpoch !== epoch) return;
   if(!Array.isArray(data.items)) throw new ApiError(502,{});
-  incidents=data.items;truncated=Boolean(data.truncated);fresh=true;render();
+  incidents=data.items;truncated=Boolean(data.truncated);flow.refreshed(ticket);render();
 }
 function upsert(incident) {
   if (!incident?.id) return;
@@ -86,33 +89,33 @@ function upsert(incident) {
   render();
 }
 async function execute(command,label) {
-  if (busy || !user || (!fresh && !pending) || (pending && pending.command!==command)) return;
-  const before=epoch;setBusy(true);notice("");
+  if (!user) return;
+  const ticket=flow.beginCommand(command,label); if(!ticket)return;
+  const before=epoch;displayPending();notice("");
   try {
     const result=await client.send(command);
     if(before!==epoch) return;
     if(!result.incident?.id) throw new ApiError(502,{});
-    pending=undefined;upsert(result.incident);
+    flow.confirmed(ticket);upsert(result.incident);
     if(command.path==="/findings") { $("detected").value=localStamp(); }
     notice("Operación confirmada: "+label+".");
-    try {await refresh(before);} catch(error) {if(before===epoch) {if(isAuth(error)) logout("Sesión vencida. Inicia sesión de nuevo.");else notice("Operación confirmada, pero no se pudo actualizar el listado. Pulsa Actualizar.",true);}}
+    try {await refresh(before,ticket);} catch(error) {if(before===epoch) {if(isAuth(error)) logout("Sesión vencida. Inicia sesión de nuevo.");else notice("Operación confirmada, pero no se pudo actualizar el listado. Pulsa Actualizar.",true);}}
   } catch(error) {
     if(before!==epoch) return;
     if(isAuth(error)) {logout("Sesión vencida. Inicia sesión de nuevo.");return;}
     if(uncertain(error)) {
-      pending={command,label};notice("Sin confirmación. Reintenta la misma operación, sin generar un duplicado.\n"+errorMessage(error),true);
+      flow.uncertain(ticket);notice("Sin confirmación. Reintenta la misma operación, sin generar un duplicado.\n"+errorMessage(error),true);
     } else {
-      pending=undefined;notice(errorMessage(error),true);
+      flow.rejected(ticket);notice(errorMessage(error)+"\nPulsa Actualizar antes de volver a enviar.",true);
       if(error.status===409 || error.status===412) {
-        fresh=false;
-        try {await refresh(before);if(before===epoch)notice("La revisión cambió o el comando no es válido. Se actualizó el listado; revisa antes de volver a enviar.\n"+errorMessage(error),true);}
-        catch(e) {if(before===epoch)notice("No se pudo recuperar la revisión. Pulsa Actualizar antes de intentar de nuevo.\n"+errorMessage(error),true);}
+        try {await refresh(before,ticket);if(before===epoch)notice("La revisión cambió o el comando no es válido. Se actualizó el listado; revisa antes de volver a enviar.\n"+errorMessage(error),true);}
+        catch(e) {if(before===epoch){if(isAuth(e))logout("Sesión vencida. Inicia sesión de nuevo.");else notice("No se pudo recuperar la revisión. Pulsa Actualizar antes de intentar de nuevo.\n"+errorMessage(error),true);}}
       }
     }
-  } finally {if(before===epoch)setBusy(false);}
+  } finally {if(before===epoch)finish(ticket);}
 }
 $("login-form").addEventListener("submit",async event=>{
-  event.preventDefault();if(busy)return;const before=++epoch;setBusy(true);notice("");
+  event.preventDefault();const ticket=flow.beginRead();if(!ticket)return;const before=++epoch;displayPending();notice("");
   client.setToken($("token").value);$("token").value="";
   try {
     const identity=await client.me();
@@ -127,31 +130,31 @@ $("login-form").addEventListener("submit",async event=>{
     }
     $("identity").textContent="Empresa "+identity.tenantId+" · "+(labels[identity.role]||identity.role)+" · Actor "+identity.actorId;
     $("create-panel").hidden=!roles.canCreate(identity.role);$("login-panel").hidden=true;$("workspace").hidden=false;
-    $("detected").value=localStamp();$("filter").value="all";render();await refresh(before);if(before===epoch)notice("Sesión local iniciada.");
+    $("detected").value=localStamp();$("filter").value="all";render();await refresh(before,ticket);if(before===epoch)notice("Sesión local iniciada.");
   } catch(error) {
     if(before===epoch) {
       if(user&&!isAuth(error))notice("Sesión iniciada, pero no se pudieron cargar incidencias. Pulsa Actualizar.",true);
       else {logout("");notice(errorMessage(error),true);}
     }
-  } finally {if(before===epoch)setBusy(false);}
+  } finally {if(before===epoch)finish(ticket);}
 });
-$("logout").addEventListener("click",()=>{if(!pending||confirm("¿Cerrar sesión sin recuperar la operación pendiente? Revisa el listado al volver."))logout();});
+$("logout").addEventListener("click",()=>{const {pending,busy}=flow.snapshot;if(!(pending||busy)||confirm("¿Cerrar sesión sin recuperar la operación? Revisa el listado al volver."))logout();});
 $("refresh").addEventListener("click",async()=>{
-  if(busy||!user)return;const before=epoch;setBusy(true);
-  try {await refresh(before);if(before===epoch)notice("Listado actualizado.");} catch(e) {if(before===epoch){if(isAuth(e))logout("Sesión vencida. Inicia sesión de nuevo.");else notice(errorMessage(e),true);}}
-  finally {if(before===epoch)setBusy(false);}
+  if(!user)return;const ticket=flow.beginRead();if(!ticket)return;const before=epoch;displayPending();
+  try {await refresh(before,ticket);if(before===epoch)notice("Listado actualizado.");} catch(e) {if(before===epoch){if(isAuth(e))logout("Sesión vencida. Inicia sesión de nuevo.");else notice(errorMessage(e),true);}}
+  finally {if(before===epoch)finish(ticket);}
 });
 $("filter").addEventListener("change",render);
 $("create-form").addEventListener("submit",event=>{
-  event.preventDefault();if(!user||!roles.canCreate(user.role)||busy||pending)return;
+  event.preventDefault();const {busy,pending,fresh}=flow.snapshot;if(!user||!roles.canCreate(user.role)||busy||pending||!fresh)return;
   try {
     const payload=findingPayload({siteId:$("site").value,category:$("category").value,priority:$("priority").value,detectedAt:$("detected").value});
     execute(newCommand("/findings",payload),"Registrar hallazgo "+payload.id);
   } catch(error) {notice(error.message,true);}
 });
-$("retry").addEventListener("click",()=>{if(pending)execute(pending.command,pending.label);});
+$("retry").addEventListener("click",()=>{const {pending}=flow.snapshot;if(pending)execute(pending.command,pending.label);});
 $("cancel-pending").addEventListener("click",()=>{
-  if(!pending||busy||!confirm("¿Descartar el reintento? La operación podría haber sido registrada. Consulta el listado antes de reenviar."))return;
-  pending=undefined;displayPending();$("refresh").click();
+  const {pending,busy}=flow.snapshot;if(!pending||busy||!confirm("¿Descartar el reintento? La operación podría haber sido registrada. Consulta el listado antes de reenviar."))return;
+  if(flow.discard()) {displayPending();$("refresh").click();}
 });
 displayPending();$("token").focus();
