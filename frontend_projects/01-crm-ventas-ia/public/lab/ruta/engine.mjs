@@ -12,7 +12,14 @@ function km(a, b) {
 }
 // Held–Karp: minimum cost to start at 0, visit a subset and finish at j.
 export function solveRoute(body) {
-  const { stops, roundTrip = true } = body || {};
+  check(body && typeof body === "object" && !Array.isArray(body), "Usa un objeto JSON");
+  const { stops, roundTrip = true, schedule } = body;
+  if (schedule !== undefined) {
+    check(schedule && typeof schedule === "object" && !Array.isArray(schedule), "Horario inválido");
+    check(typeof schedule.departure === "string" && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(schedule.departure), "Salida debe ser HH:mm");
+    check(Number.isFinite(schedule.speedKmh) && schedule.speedKmh >= 1 && schedule.speedKmh <= 150, "Velocidad debe ser de 1 a 150 km/h");
+    check(Number.isInteger(schedule.serviceMinutes) && schedule.serviceMinutes >= 0 && schedule.serviceMinutes <= 360, "Atención debe ser de 0 a 360 minutos enteros");
+  }
   check(
     Array.isArray(stops) && stops.length >= 2 && stops.length <= 13,
     "Se requiere una base y entre 1 y 12 paradas",
@@ -98,16 +105,35 @@ export function solveRoute(body) {
     .slice(1)
     .reduce((s, _, i) => s + dist[i][i + 1], roundTrip ? dist[n][0] : 0);
   const fmt = (v) => +v.toFixed(3);
+  const legs = path.slice(1).map((p, i) => ({
+    from: stops[path[i]].name,
+    to: stops[p].name,
+    km: fmt(dist[path[i]][p]),
+  }));
+  // Departure and arrival are absolute minutes after midnight of day one.
+  // Compute time from unrounded distances so tiny nonzero legs are not lost.
+  let itinerary;
+  if (schedule !== undefined) {
+    const [h, m] = schedule.departure.split(":").map(Number);
+    const startMinute = h * 60 + m;
+    let minute = startMinute;
+    const visits = legs.map((leg, i) => {
+      const travelMinutes = Math.ceil(dist[path[i]][path[i + 1]] * 60 / schedule.speedKmh);
+      minute += travelMinutes;
+      const arrivalMinute = minute;
+      const serviceMinutes = path[i + 1] === 0 ? 0 : schedule.serviceMinutes;
+      minute += serviceMinutes;
+      return { stopIndex: path[i + 1], travelMinutes, serviceMinutes, arrivalMinute, departureMinute: minute };
+    });
+    itinerary = { startMinute, endMinute: minute, elapsedMinutes: minute - startMinute, visits };
+  }
   return {
     basis: matrix ? "matrixKm" : "geodesic",
     initialKm: fmt(initial),
     optimalKm: fmt(best),
     savedKm: fmt(initial - best),
     path,
-    legs: path.slice(1).map((p, i) => ({
-      from: stops[path[i]].name,
-      to: stops[p].name,
-      km: fmt(dist[path[i]][p]),
-    })),
+    legs,
+    ...(itinerary ? { itinerary } : {}),
   };
 }

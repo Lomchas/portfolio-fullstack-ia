@@ -47,7 +47,8 @@ function validate(items, label) {
   });
 }
 export function reconcile(body) {
-  const { bank, ledger, days = 2 } = body || {};
+  check(body && typeof body === "object" && !Array.isArray(body), "Usa un objeto JSON");
+  const { bank, ledger, days = 2 } = body;
   check(
     Number.isInteger(days) && days >= 0 && days <= 7,
     "La tolerancia debe ser de 0 a 7 días",
@@ -100,13 +101,15 @@ export function reconcile(body) {
     matched.add(decision.ledger);
     manual.set(index, decision);
   }
-  // Never choose between two plausible postings without human review.
+  // Only an originally unique, unshared match is automatic. Human decisions
+  // reserve postings, but must not silently turn another ambiguity into a match.
   const rows = b.map((row, i) => {
     const options = edges[i],
       other = options[0];
     const sure = options.length === 1 && uses.get(other.id) === 1;
     if (sure) matched.add(other.id);
     const chosen = manual.get(i);
+    const availableCandidates = options.filter((candidate) => !reserved.has(candidate.id)).length;
     return {
       ...(chosen ? { reason: chosen.reason.trim() } : {}),
       bank: row.id,
@@ -117,17 +120,33 @@ export function reconcile(body) {
         : sure
           ? "Conciliado"
           : other
-            ? "Revisar"
+            ? availableCandidates > 0 ? "Revisar" : "Asiento ocupado"
             : "Sin asiento",
       candidates: options.length,
+      availableCandidates: chosen || sure ? 0 : availableCandidates,
     };
   });
   const sum = (a) => a.reduce((s, t) => s + t.amount, 0);
+  const open = l.filter((t) => !matched.has(t.id));
+  const pending = rows.filter((t) => !t.ledger);
+  const totals = {
+    bank: sum(b), ledger: sum(l),
+    matched: sum(rows.filter((t) => t.ledger)),
+    pendingBank: sum(pending), pendingLedger: sum(open),
+  };
   return {
     matched: matched.size,
     unmatched: b.length - matched.size,
-    difference: sum(b) - sum(l),
+    difference: totals.bank - totals.ledger,
+    totals,
+    counts: {
+      automatic: rows.filter((r) => r.status === "Conciliado").length,
+      manual: manual.size,
+      review: rows.filter((r) => r.status === "Revisar").length,
+      occupied: rows.filter((r) => r.status === "Asiento ocupado").length,
+      absent: rows.filter((r) => r.status === "Sin asiento").length,
+    },
     rows,
-    openLedger: l.filter((t) => !matched.has(t.id)).map((t) => t.id),
+    openLedger: open.map((t) => t.id),
   };
 }

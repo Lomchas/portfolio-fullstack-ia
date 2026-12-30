@@ -7,19 +7,42 @@ node scripts/batch.mjs guardia guardia-ejemplo.csv alertas.csv 1
 node scripts/batch.mjs abasto abasto-ejemplo.csv pedidos.csv 2
 ```
 
-El último valor representa horas de aviso o días de reserva, respectivamente. El CLI valida antes de reemplazar la salida y devuelve un resumen JSON por stdout. No hay tareas programadas activas.
+El último valor representa horas de aviso o días de reserva, respectivamente. El CLI valida antes de reemplazar la salida de forma atómica. Devuelve un resumen JSON por stdout con la versión de contrato, parámetros, conteo, métricas y SHA-256 de entrada y salida para reproducir un cálculo. Guarda ese resumen si necesitas auditoría. No hay tareas programadas activas.
+
+Opcionalmente puedes definir un plazo de respuesta personalizado por prioridad (alta, media, baja; en minutos) y aplicar un presupuesto de mercancía cuando el CSV incluye la columna final `precio`:
+
+```sh
+node scripts/batch.mjs guardia entrada.csv alertas.csv 1 --policy 90,240,960
+node scripts/batch.mjs abasto entrada-con-precios.csv propuesta.csv 2 --budget 1200000
+```
+
+En Abasto con presupuesto, la propuesta CLI contiene solamente las líneas comprables, cantidades enteras de empaques y costos. El resumen distingue el resultado inicial de abastecimiento (métricas), el monto autorizado por el cálculo, el saldo y las líneas de la propuesta. En Guardia las alertas y el aviso preventivo respetan la política indicada.
+
+### Continuidad de trabajo (ambas aplicaciones)
+
+**Guardar sesión JSON** exporta de manera explícita una copia de trabajo con el CSV, parámetros y asignaciones de Guardia o precios, paquetes elegidos y presupuesto de Abasto. No se guardan datos automáticamente en el navegador. **Retomar sesión JSON** vuelve a validar el lote y los identificadores antes de restaurar; identifica la versión de formato y la aplicación. No compartas la sesión con destinatarios no autorizados.
+
+Los datos siguen siendo una fotografía del momento de captura. Revisa existencias, tránsito u horas transcurridas contra la fuente original antes de utilizar una sesión anterior. No hay sincronización central ni aprobación de órdenes. La política de Guardia ajusta minutos continuos, no horario laboral; Abasto aplica cobertura ponderada, no predice temporadas ni garantiza disponibilidad.
+
+Pruebas de regresión (sin servicios pagos ni credenciales):
+
+```sh
+node --test tests/batch.test.mjs tests/cli.test.mjs tests/automation-session.test.mjs
+```
+
+Verificación manual: en Guardia carga un lote, asigna a Ana un incidente abierto, guarda JSON y recarga. Retoma la sesión y confirma el responsable; intenta importar ese JSON en Abasto y comprueba el error. En Abasto añade precios y cambia presupuesto y paquetes, guarda JSON, recarga y confirma valores y subtotales al retomar. Abre el CSV descargado y contrástalo con la suma de las líneas; cambia el presupuesto y comprueba que el exceso bloquea exportar hasta corregirlo.
 
 ## Guardia
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/guardia/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/guardia)
 
-Clasificación de incidencias por equipo y plazo. Importa la plantilla, cambia el umbral y asigna los casos. Exporta el turno por equipo o estado. La CLI solo exporta alertas con los plazos predeterminados. Los duplicados idénticos se omiten y los contradictorios invalidan el lote. No envía mensajes.
+Clasificación de incidencias por equipo y plazo. Importa la plantilla, cambia el umbral y asigna los casos. Exporta el turno por equipo o estado. La CLI exporta alertas con plazos predeterminados o con `--policy`. Los duplicados idénticos se omiten y los contradictorios invalidan el lote. No envía mensajes.
 
 ## Abasto
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/abasto/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/abasto)
 
-Reposición por proveedor con inventario en tránsito. Ajusta la reserva y observa la cantidad a pedir por empaque. Las ventas se ordenan de la más antigua a la más reciente. La previsión es una media ponderada. La interfaz web permite añadir precios, limitar el presupuesto y exportar propuestas por proveedor. La CLI calcula las cantidades sugeridas antes de aplicar un presupuesto. No coloca órdenes.
+Reposición por proveedor con inventario en tránsito. Ajusta la reserva y observa la cantidad a pedir por empaque. Las ventas se ordenan de la más antigua a la más reciente. La previsión es una media ponderada. La interfaz web permite añadir precios, limitar el presupuesto y exportar propuestas por proveedor. La CLI calcula cantidades sugeridas o aplica `--budget` cuando se proporcionan precios. No coloca órdenes.
 
 <details><summary>Plan original y convenciones anteriores</summary>
 

@@ -1,5 +1,5 @@
 const prefix = "dl-" + self.registration.scope + "-";
-const cacheKey = prefix + "2";
+const cacheKey = prefix + "3";
 const urls = [
   "index.html",
   "app.mjs",
@@ -7,6 +7,7 @@ const urls = [
   "icon-192.png",
   "icon-512.png",
   "../offline.mjs",
+  "../mobile-backup.mjs",
   "../shared.mjs",
   "../common.css",
   "../csv.mjs",
@@ -15,8 +16,7 @@ self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
       .open(cacheKey)
-      .then((c) => c.addAll(urls))
-      .then(() => self.skipWaiting()),
+      .then((c) => c.addAll(urls)),
   ),
 );
 self.addEventListener("activate", (e) =>
@@ -31,16 +31,20 @@ self.addEventListener("activate", (e) =>
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   url.search = "";
+  if (e.request.mode === "navigate" && url.href === self.registration.scope) url.pathname += "index.html";
   if (e.request.method !== "GET" || !urls.includes(url.href)) return;
   e.respondWith(
     (async () => {
       const cache = await caches.open(cacheKey);
+      // A versioned app shell stays consistent even if the network drops midway.
+      const cached = await cache.match(url.href);
+      if (cached) return cached;
       try {
         const response = await fetch(e.request);
         if (response.ok) await cache.put(url.href, response.clone());
         return response;
       } catch {
-        return (await cache.match(url.href)) || Response.error();
+        return Response.error();
       }
     })(),
   );

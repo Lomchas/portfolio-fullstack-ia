@@ -29,7 +29,7 @@ export function quote(plan, prices, quantities, limit, optimize = false) {
         stock,
         target,
         suggested,
-        days: daily ? stock / daily : Infinity,
+        days: (plan.dailyRates?.[sku] ?? daily) ? stock / (plan.dailyRates?.[sku] ?? daily) : Infinity,
       };
     })
     .sort((a, b) => a.days - b.days || a.sku.localeCompare(b.sku));
@@ -41,6 +41,8 @@ export function quote(plan, prices, quantities, limit, optimize = false) {
       );
     l.units = l.pack * l.qty;
     l.subtotal = l.price * l.units;
+    if (!Number.isSafeInteger(l.units) || !Number.isSafeInteger(l.subtotal))
+      throw Error("Importe demasiado alto.");
     total += l.subtotal;
     if (!Number.isSafeInteger(total))
       throw Error("El total supera la precisión disponible.");

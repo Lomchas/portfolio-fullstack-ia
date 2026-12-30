@@ -44,6 +44,19 @@ export function database(name) {
     add: (x) => call("add", x),
     put: (x) => call("put", x),
     remove: (id) => call("delete", id),
+    replaceAll: async (records) => {
+      const db = await handle;
+      return new Promise((resolve,reject) => {
+        const txn = db.transaction("entries","readwrite");
+        txn.oncomplete = () => resolve();
+        txn.onabort = () => reject(txn.error || Error("Restauración cancelada; no se modificaron datos."));
+        try {
+          const store = txn.objectStore("entries");
+          store.clear();
+          for (const row of records) store.add(row);
+        } catch (err) { txn.abort(); }
+      });
+    },
   };
 }
 export async function thumbnail(file) {

@@ -188,16 +188,14 @@ function clock(t) {
 }
 form.onsubmit = run(() => {
   invalidate();
-  const body = { stops: points(), roundTrip: $("#loop").checked, matrixKm };
+  const body = { stops: points(), roundTrip: $("#loop").checked, matrixKm,
+    schedule: { departure: $("#time").value, speedKmh: +$("#speed").value, serviceMinutes: +$("#wait").value } };
   const r = solveRoute(body);
-  const [h, m] = $("#time").value.split(":").map(Number);
-  let t = h * 60 + m;
+  const t = r.itinerary.endMinute;
   const rows = r.legs.map((l, i) => {
-    t += Math.ceil((l.km * 60) / +$("#speed").value);
-    const at = t,
-      p = body.stops[r.path[i + 1]];
-    if (r.path[i + 1] !== 0) t += +$("#wait").value;
-    return [i + 1, l.to, l.km, clock(at), clock(t), p.lat, p.lon];
+    const visit = r.itinerary.visits[i];
+    const p = body.stops[visit.stopIndex];
+    return [i + 1, l.to, l.km, clock(visit.arrivalMinute), clock(visit.departureMinute), p.lat, p.lon];
   });
   $(".metrics").innerHTML =
     card("Distancia del plan", r.optimalKm + " km") +

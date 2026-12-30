@@ -1,3 +1,4 @@
+import { backupControls } from "../mobile-backup.mjs";
 import { offline, database, thumbnail } from "../offline.mjs";
 import {
   shell,
@@ -36,6 +37,13 @@ $("#app").innerHTML =
     .join("") +
   '<label>Observaciones<textarea name="notes" rows="3" maxlength="500" placeholder="Detalla cualquier hallazgo"></textarea></label><label>Acción correctiva<input name="action" placeholder="Ej. Separar unidades dañadas" maxlength="160"></label><div class="row"><label>Asignada a<input name="assignee" maxlength="45"></label><label>Prioridad<select name="priority"><option value="media">Media</option><option value="alta">Alta</option><option value="baja">Baja</option></select></label></div><label>Foto opcional<input type="file" accept="image/*" capture="environment"></label><button>Guardar inspección</button></form></section><section class="panel"><div class="bar hide-print"><h2>Historial local</h2><button id="export" class="secondary">Exportar CSV</button></div><label class="hide-print">Buscar por lote o responsable<input type="search"></label><div class="bar hide-print"><label><input type="checkbox" id="pending"> Solo abiertos</label><button id="guard" class="secondary">CSV para Guardia</button></div><div id="reports"></div></section></div>';
 let records = [];
+let busy = false;
+const exclusive = fn => async (...args) => {
+  if (busy) throw Error("Espera a que termine la operación actual.");
+  busy = true;
+  try { return await fn(...args); } finally { busy = false; }
+};
+backupControls("campo",db,refresh,run,message,download,exclusive);
 const pending = (t) => t.failed && !t.closed;
 $("#pending").onchange = show;
 $("#guard").onclick = () => {
@@ -63,7 +71,7 @@ $("#app").insertAdjacentHTML(
 );
 let selected;
 $("#resolution button").onclick = () => $("#resolution").close();
-$("#resolution form").onsubmit = run(async (e) => {
+$("#resolution form").onsubmit = run(exclusive(async (e) => {
   const f = new FormData(e.target);
   const reviewer = f.get("reviewer").trim(),
     proof = f.get("proof").trim();
@@ -71,13 +79,16 @@ $("#resolution form").onsubmit = run(async (e) => {
     $("#item").textContent = "Escribe nombre y resultado de la verificación.";
     return;
   }
+  // Re-read the selected record before saving the verification.
+  const current = (await db.all()).find(t=>t.id===selected?.id);
+  if (!current || current.closed || !current.failed) throw Error("El hallazgo ya no está abierto.");
   await db.put({
-    ...selected,
+    ...current,
     closed: { reviewer, proof, date: new Date().toISOString() },
   });
   $("#resolution").close();
   await refresh();
-});
+}));
 function action(t) {
   if (!t.failed) return "";
   const c = t.closed;
@@ -100,7 +111,7 @@ function action(t) {
         new Date(c.date).toLocaleString("es-CO") +
         "</p>"
       : '<button class="hide-print" data-finish="' +
-        t.id +
+        esc(t.id) +
         '">Verificar y cerrar</button>') +
     "</div>"
   );
@@ -157,7 +168,7 @@ function show() {
               '" alt="Evidencia">'
             : "") +
           '<div class="bar hide-print" style="margin-top:16px"><button data-print>Imprimir / PDF</button><button class="danger" data-delete="' +
-          t.id +
+          esc(t.id) +
           '">Eliminar</button></div></article>',
       )
       .join("") ||
@@ -202,7 +213,7 @@ async function refresh() {
   show();
 }
 $("[type=search]").oninput = show;
-$("#reports").onclick = run(async (e) => {
+$("#reports").onclick = run(exclusive(async (e) => {
   if (e.target.dataset.finish) {
     selected = records.find((t) => t.id === e.target.dataset.finish);
     $("#resolution form").reset();
@@ -226,8 +237,8 @@ $("#reports").onclick = run(async (e) => {
     await db.remove(e.target.dataset.delete);
     await refresh();
   }
-});
-$("form").onsubmit = run(async (e) => {
+}));
+$("form").onsubmit = run(exclusive(async (e) => {
   const f = new FormData(e.target),
     values = checks.map((_, i) => f.get("c" + i));
   const lot = f.get("lot").trim(),
@@ -241,6 +252,7 @@ $("form").onsubmit = run(async (e) => {
     "priority",
   ].map((k) => f.get(k).trim());
   if (!site) throw Error("Especifica una sede.");
+  if (!values.every(x => ["Conforme","Hallazgo","No aplica"].includes(x))) throw Error("Evalúa todos los puntos.");
   if (failed && (!action || !assignee))
     throw Error("Indica la corrección necesaria y quién la realizará.");
   if (!lot || !owner || values.every((x) => x === "No aplica"))
@@ -273,5 +285,5 @@ $("form").onsubmit = run(async (e) => {
   } finally {
     btn.disabled = false;
   }
-});
-run(refresh)();
+}));
+run(exclusive(refresh))();

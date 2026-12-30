@@ -64,7 +64,7 @@ export default function LeadDetail({ leadId, onBack }: { leadId: string; onBack:
         <div className="mt-2 space-y-2">
           {acts.map((a) => (
             <div key={a.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/60 p-3 text-sm">
-              <div className="min-w-0"><p className="font-semibold">{a.title} <span className="text-xs font-normal text-slate-500">· {a.type} · {formatDate(a.date)}</span></p><p className="truncate text-xs text-slate-400">{a.detail}</p></div>
+              <div className="min-w-0"><p className="font-semibold">{a.title} <span className="text-xs font-normal text-slate-500">· {a.type} · {formatDate(a.date)}</span></p><p className="truncate text-xs text-slate-400">{a.detail}</p>{a.reminder && <p className="text-xs text-slate-300">Seguimiento: {new Date(a.reminder).toLocaleString("es-CO")}</p>}</div>
               <div className="flex shrink-0 gap-1">
                 <button onClick={() => dispatch({ type: "TOGGLE_ACTIVITY", id: a.id })} className="rounded-lg border border-white/10 p-2">{a.done ? <Check size={14} className="text-emerald-300" /> : <span className="block h-3.5 w-3.5 rounded-full border border-slate-500" />}</button>
                 <button onClick={() => dispatch({ type: "DELETE_ACTIVITY", id: a.id })} className="rounded-lg border border-white/10 p-2"><X size={14} /></button>
