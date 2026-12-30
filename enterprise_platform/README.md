@@ -1,6 +1,6 @@
 # Campo → Guardia · vertical empresarial local
 
-Piloto **sintético y local** separado de los laboratorios. No es un SaaS seguro para producción. Python 3.12+, SQLite WAL, biblioteca estándar, cero servicios externos. Docker no estaba disponible en el entorno de ejecución; PostgreSQL/RLS, OIDC real, TLS, revocación, backups automatizados y sincronización offline quedan pendientes. No introducir información real ni exponer el puerto hacia internet.
+Piloto **sintético y local** separado de los laboratorios. No es un SaaS seguro para producción. Python 3.12+, SQLite WAL, biblioteca estándar, cero servicios externos. Docker no estaba disponible en el entorno de ejecución; PostgreSQL/RLS, OIDC real, TLS, revocación, backups programados y sincronización offline quedan pendientes. No introducir información real ni exponer el puerto hacia internet.
 
 ## Arrancar
 
@@ -31,13 +31,13 @@ Todos los endpoints salvo health requieren `Authorization: Bearer TOKEN`. Los co
 | GET /api/v1/me | ninguna | 200 {tenantId,actorId,role} |
 | GET /api/v1/sites | ninguna | 200 {items:[siteId]} |
 | GET /api/v1/members | ninguna | 200 {items:[actorId]} de sedes compartidas, asignables |
-| GET /api/v1/incidents | ninguna | 200 {items:[incident],truncated}; máximo 200 más recientes, no paginación todavía |
+| GET /api/v1/incidents | ninguna | 200 {items:[incident],truncated}; máximo 200 más recientes por receivedAt de servidor, no paginación todavía |
 | POST /api/v1/findings | {id,siteId,category,priority,detectedAt} | 201 {incident} |
 | POST /api/v1/incidents/{id}/assign | {version,assignee} | 200 {incident} |
 | POST /api/v1/findings/{id}/verify | {version,result:"corrected"} | 200 {incident} |
 | GET /api/v1/incidents/{id}/audit | supervisor/auditor | 200 {items:[event]} |
 
-Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, critical. detectedAt UTC ISO con Z (reloj de cliente no verificado; no se utiliza para autorización). Incident: id,siteId,category,priority,detectedAt,status(open/assigned/closed),assignee nullable,version,verifiedAt nullable. Auditoría: schemaVersion,eventId,tenantId,aggregateId,aggregateVersion,eventType,occurredAt UTC de servidor,correlationId,actorId,details mínimos. Errores: {error:{code,message,currentVersion?},correlationId}; 401 token ausente/incorrecto, 403 rol/segregación, 404 inexistente/ajeno, 409 conflicto, 413 límite 8 KiB, 415 MIME, 422 esquema, 503 fallo de almacenamiento. No se muestran trazas internas al cliente.
+Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, critical. detectedAt UTC ISO con Z (reloj de cliente no verificado; no se utiliza para autorización). Incident: id,siteId,category,priority,detectedAt,receivedAt (UTC independiente, inmutable y asignado por servidor),status(open/assigned/closed),assignee nullable,version,verifiedAt nullable. Auditoría: schemaVersion,eventId,tenantId,aggregateId,aggregateVersion,eventType,occurredAt UTC de servidor,correlationId,actorId,details mínimos. Errores: {error:{code,message,currentVersion?},correlationId}; 401 token ausente/incorrecto, 403 rol/segregación, 404 inexistente/ajeno, 409 conflicto, 413 límite 8 KiB, 415 MIME, 422 esquema, 503 fallo de almacenamiento. No se muestran trazas internas al cliente.
 
 ## Guion reproducible
 
@@ -60,7 +60,21 @@ Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, 
 python3 -m unittest -v test_pilot
 ```
 
-Ejecuta un servidor HTTP real en loopback, base SQLite temporal en disco, dos empresas/sedes, 100 reintentos concurrentes, recuperación tras reinicio, matriz de acceso y roles, verificación separada, conflictos de versiones e idempotencia, rechazo de JSON inválido y fallo de auditoría inyectado. El cambio, auditoría y comando confirmado están dentro de una transacción; ante fallo se revierte todo. SQLite impide cambios/borrados directos de la auditoría mediante triggers; un administrador de archivos puede modificar el esquema, **no es una garantía de inmutabilidad**.
+Ejecuta un servidor HTTP real en loopback, base SQLite temporal en disco, dos empresas/sedes, 100 reintentos concurrentes, recuperación tras reinicio, matriz de acceso y roles, verificación separada, conflictos de versiones e idempotencia, rechazo de JSON inválido, fallo de auditoría inyectado, fecha cliente futura vs recepción de servidor, migración desde v0, y backup/restore vía CLI de WAL activo con protección contra sobrescritura. El cambio, auditoría y comando confirmado están dentro de una transacción; ante fallo se revierte todo. SQLite impide cambios/borrados directos de la auditoría mediante triggers; un administrador de archivos puede modificar el esquema, **no es una garantía de inmutabilidad**.
+
+## Tiempo de servidor y migración
+
+El esquema SQLite pasa de original sin versión (user_version=0) a versión 2. Antes de abrir una base antigua se recomienda crear un respaldo por CLI. La migración transaccional añade received_at, rellena sólo a partir del evento de auditoría original reportado (hora de servidor) y se detiene/revierte si falta ese evento; no usa ni reescribe detectedAt. En nuevas altas, receivedAt es generado por el servidor, inmutable. El orden de lectura usa receivedAt para que un reloj cliente adelantado no desplace indefinidamente casos nuevos. No se utiliza como prueba de hora real del hallazgo o SLA. Respuestas idempotentes almacenadas antes de v2 se preservan exactamente; en ese caso receivedAt puede no estar presente en el replay, pero sí en una lectura actualizada.
+
+## Respaldo y restauración local
+
+```sh
+python3 server.py backup --db pilot.sqlite --output snap.sqlite
+python3 server.py restore --db snap.sqlite --output restored.sqlite
+python3 server.py serve --db restored.sqlite --port 8091
+```
+
+Ambos comandos copian usando SQLite Connection.backup(), no una copia informal del archivo activo. Incluyen el contenido confirmado en WAL, verifican integrity_check y foreign_key_check y reconocen el esquema de piloto. El destino se crea sólo si no existe, con permisos restringidos donde el SO admite 0600; nunca sobrescriben una base anterior. Si una validación falla, se elimina el nuevo destino. Un respaldo contiene los hashes de los tokens y todos los datos del piloto: mantenerlo local, no compartirlo ni añadirlo a Git. Restaurar en un nombre separado y verificar flujo/auditoría antes de apuntar el servicio; los cambios posteriores al snapshot no se recuperan. No hay cifrado de backup ni almacenamiento externo/separado, y no se han medido RPO/RTO.
 
 ## Próximo gate
 
