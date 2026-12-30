@@ -1,0 +1,157 @@
+import {createClient, roles, ApiError, uncertain, newCommand, findingPayload, aggregate, sortIncidents} from "/client.mjs";
+const $ = id => document.getElementById(id);
+const client = createClient();
+const labels = {quality:"Calidad",safety:"Seguridad",logistics:"Logística",other:"Otro",low:"Baja",medium:"Media",high:"Alta",critical:"Crítica",open:"Abierto",assigned:"Asignado",closed:"Verificado",operator:"Operador",supervisor:"Supervisor",viewer:"Lectura",auditor:"Auditor"};
+let user, incidents = [], pending, busy = false, epoch = 0, fresh = false, truncated = false;
+const fmt = new Intl.DateTimeFormat("es-CO",{dateStyle:"medium",timeStyle:"short"});
+function date(value) { if (!value) return "—"; const d = new Date(value); return Number.isFinite(d.valueOf()) ? fmt.format(d) : "—"; }
+function localStamp(d = new Date()) { return new Date(d.valueOf()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+function el(tag, text, cls) { const node = document.createElement(tag); if(text !== undefined) node.textContent = text; if(cls) node.className = cls; return node; }
+function btn(text, cls, handler) { const node = el("button",text,cls); node.type="button";node.addEventListener("click",handler);return node; }
+function notice(text, error=false) { const node=$("notice");node.textContent=text;node.hidden=!text;node.classList.toggle("error",error); }
+function errorMessage(error) {
+  if (error instanceof ApiError) return error.message + (error.correlationId ? "\nReferencia: " + error.correlationId : "");
+  return "No se pudo contactar al servicio local. Comprueba que está en ejecución.";
+}
+function displayPending() {
+  $("pending").hidden=!pending; $("pending-detail").textContent=pending?.label || "";
+  // Prevent separate operations while an uncertain operation is pending.
+  document.querySelectorAll("#create-form button,#incidents button").forEach(b=>b.disabled=busy||!!pending||!fresh);
+  $("retry").disabled=busy; $("cancel-pending").disabled=busy;
+  $("refresh").disabled=busy; $("login-form").querySelector("button").disabled=busy;
+}
+function setBusy(value) { busy=value;displayPending(); }
+function logout(message="Sesión cerrada.") {
+  epoch++; client.clear();user=undefined;incidents=[];pending=undefined;busy=false;fresh=false;truncated=false;
+  $("token").value=""; $("site").value=""; $("detected").value=localStamp();
+  $("workspace").hidden=true; $("login-panel").hidden=false;
+  $("incidents").replaceChildren();$("site-options").replaceChildren();$("member-options").replaceChildren();$("identity").textContent="";$("pending-detail").textContent="";
+  document.querySelectorAll(".metrics dd").forEach(node=>node.textContent="0");
+  displayPending();notice(message);$("token").focus();
+}
+function isAuth(error) { return error instanceof ApiError && error.status===401; }
+function detail(label, value) { const box=el("div");box.append(el("dt",label),el("dd",value||"—"));return box; }
+function card(item) {
+  const root=el("article",undefined,"incident"), top=el("div",undefined,"incident-top");
+  const title=el("h3",labels[item.category]||item.category);
+  const badges=el("div",undefined,"badges");
+  badges.append(el("span",labels[item.status]||item.status,"pill status-"+(["open","assigned","closed"].includes(item.status)?item.status:"open")));
+  badges.append(el("span",labels[item.priority]||item.priority,"pill priority-"+(["low","medium","high","critical"].includes(item.priority)?item.priority:"medium")));
+  top.append(title,badges);root.append(top,el("p","ID "+item.id,"incident-id"));
+  const dl=el("dl");
+  dl.append(detail("Sede",item.siteId),detail("Detección",date(item.detectedAt)),detail("Responsable",item.assignee),detail("Revisión",String(item.version)));
+  if(item.verifiedAt) dl.append(detail("Verificación",date(item.verifiedAt)));
+  root.append(dl);
+  if(roles.canManage(user.role) && item.status!=="closed") {
+    const form=el("form",undefined,"assign-form"), label=el("label","ID del responsable"), input=el("input");
+    input.required=true;input.maxLength=128;input.value=item.assignee||"";input.placeholder="Actor autorizado";
+    input.autocomplete="off";input.setAttribute("list","member-options");label.append(input);
+    const submit=el("button",item.assignee?"Reasignar":"Asignar");
+    form.append(label,submit);
+    form.addEventListener("submit",event=>{
+      event.preventDefault();
+      const assignee=input.value.trim();
+      if (!assignee) {notice("Ingresa el ID de un responsable autorizado.",true);return;}
+      execute(newCommand("/incidents/"+encodeURIComponent(item.id)+"/assign",{version:item.version,assignee}),"Asignar hallazgo "+item.id);
+    });
+    if(item.status==="assigned" && item.assignee!==user.actorId) form.append(btn("Verificar corrección","secondary",()=>{
+      if(confirm("¿Confirmas que el hallazgo fue corregido y revisado?")) execute(newCommand("/findings/"+encodeURIComponent(item.id)+"/verify",{version:item.version,result:"corrected"}),"Verificar hallazgo "+item.id);
+    }));
+    if(item.status==="assigned" && item.assignee===user.actorId) root.append(el("p","Otra persona supervisora debe verificar esta corrección.","help"));
+    root.append(form);
+  }
+  return root;
+}
+function render() {
+  if (!user) return;
+  const totals=aggregate(incidents);
+  for(const key of Object.keys(totals)) $(key+"-count").textContent=totals[key];
+  const filter=$("filter").value;
+  const visible=sortIncidents(incidents).filter(x=>filter==="all"||x.status===filter);
+  $("queue-meta").textContent=visible.length+" de "+incidents.length+" registros · críticos primero"+(truncated?" · listado limitado a 200; los totales sólo reflejan registros visibles.":"");
+  $("incidents").replaceChildren(...(visible.length ? visible.map(card) : [el("p","No hay incidencias para este filtro.","empty")]));
+  displayPending();
+}
+async function refresh(sessionEpoch=epoch) {
+  const data=await client.incidents();
+  if(sessionEpoch !== epoch) return;
+  if(!Array.isArray(data.items)) throw new ApiError(502,{});
+  incidents=data.items;truncated=Boolean(data.truncated);fresh=true;render();
+}
+function upsert(incident) {
+  if (!incident?.id) return;
+  const existing=incidents.findIndex(x=>x.id===incident.id);
+  if(existing===-1) incidents.push(incident);
+  else if(Number(incident.version)>=Number(incidents[existing].version)) incidents[existing]=incident;
+  render();
+}
+async function execute(command,label) {
+  if (busy || !user || (!fresh && !pending) || (pending && pending.command!==command)) return;
+  const before=epoch;setBusy(true);notice("");
+  try {
+    const result=await client.send(command);
+    if(before!==epoch) return;
+    if(!result.incident?.id) throw new ApiError(502,{});
+    pending=undefined;upsert(result.incident);
+    if(command.path==="/findings") { $("detected").value=localStamp(); }
+    notice("Operación confirmada: "+label+".");
+    try {await refresh(before);} catch(error) {if(before===epoch) {if(isAuth(error)) logout("Sesión vencida. Inicia sesión de nuevo.");else notice("Operación confirmada, pero no se pudo actualizar el listado. Pulsa Actualizar.",true);}}
+  } catch(error) {
+    if(before!==epoch) return;
+    if(isAuth(error)) {logout("Sesión vencida. Inicia sesión de nuevo.");return;}
+    if(uncertain(error)) {
+      pending={command,label};notice("Sin confirmación. Reintenta la misma operación, sin generar un duplicado.\n"+errorMessage(error),true);
+    } else {
+      pending=undefined;notice(errorMessage(error),true);
+      if(error.status===409 || error.status===412) {
+        fresh=false;
+        try {await refresh(before);if(before===epoch)notice("La revisión cambió o el comando no es válido. Se actualizó el listado; revisa antes de volver a enviar.\n"+errorMessage(error),true);}
+        catch(e) {if(before===epoch)notice("No se pudo recuperar la revisión. Pulsa Actualizar antes de intentar de nuevo.\n"+errorMessage(error),true);}
+      }
+    }
+  } finally {if(before===epoch)setBusy(false);}
+}
+$("login-form").addEventListener("submit",async event=>{
+  event.preventDefault();if(busy)return;const before=++epoch;setBusy(true);notice("");
+  client.setToken($("token").value);$("token").value="";
+  try {
+    const identity=await client.me();
+    if(before!==epoch)return;
+    if(!identity.actorId||!identity.tenantId||!identity.role)throw new ApiError(502,{});
+    user=identity;
+    const results=await Promise.allSettled([client.sites(),client.members()]);
+    if(before!==epoch)return;
+    for(const [i, id] of ["site-options","member-options"].entries()) {
+      const values=results[i].status==="fulfilled" ? results[i].value.items : [];
+      $(id).replaceChildren(...(Array.isArray(values)?values.filter(x=>typeof x==="string").map(x=>{const option=el("option");option.value=x;return option;}):[]));
+    }
+    $("identity").textContent="Empresa "+identity.tenantId+" · "+(labels[identity.role]||identity.role)+" · Actor "+identity.actorId;
+    $("create-panel").hidden=!roles.canCreate(identity.role);$("login-panel").hidden=true;$("workspace").hidden=false;
+    $("detected").value=localStamp();$("filter").value="all";render();await refresh(before);if(before===epoch)notice("Sesión local iniciada.");
+  } catch(error) {
+    if(before===epoch) {
+      if(user&&!isAuth(error))notice("Sesión iniciada, pero no se pudieron cargar incidencias. Pulsa Actualizar.",true);
+      else {logout("");notice(errorMessage(error),true);}
+    }
+  } finally {if(before===epoch)setBusy(false);}
+});
+$("logout").addEventListener("click",()=>{if(!pending||confirm("¿Cerrar sesión sin recuperar la operación pendiente? Revisa el listado al volver."))logout();});
+$("refresh").addEventListener("click",async()=>{
+  if(busy||!user)return;const before=epoch;setBusy(true);
+  try {await refresh(before);if(before===epoch)notice("Listado actualizado.");} catch(e) {if(before===epoch){if(isAuth(e))logout("Sesión vencida. Inicia sesión de nuevo.");else notice(errorMessage(e),true);}}
+  finally {if(before===epoch)setBusy(false);}
+});
+$("filter").addEventListener("change",render);
+$("create-form").addEventListener("submit",event=>{
+  event.preventDefault();if(!user||!roles.canCreate(user.role)||busy||pending)return;
+  try {
+    const payload=findingPayload({siteId:$("site").value,category:$("category").value,priority:$("priority").value,detectedAt:$("detected").value});
+    execute(newCommand("/findings",payload),"Registrar hallazgo "+payload.id);
+  } catch(error) {notice(error.message,true);}
+});
+$("retry").addEventListener("click",()=>{if(pending)execute(pending.command,pending.label);});
+$("cancel-pending").addEventListener("click",()=>{
+  if(!pending||busy||!confirm("¿Descartar el reintento? La operación podría haber sido registrada. Consulta el listado antes de reenviar."))return;
+  pending=undefined;displayPending();$("refresh").click();
+});
+displayPending();$("token").focus();
