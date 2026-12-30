@@ -1,5 +1,8 @@
 import json
 import sqlite3
+import subprocess
+import sys
+from datetime import datetime,timezone
 import tempfile
 import threading
 import unittest
@@ -115,5 +118,65 @@ class PilotTest(unittest.TestCase):
             with self.assertRaises(HTTPError) as e: urlopen(req,timeout=5)
             self.assertEqual(e.exception.code,expected)
         self.assertEqual(self.call('/findings',data=self.finding(),key='not-uuid')[0],422)
+
+    def test_received_at_independent_and_immutable(self):
+        future=self.finding(); future['detectedAt']='2099-12-31T23:59:59Z'
+        before=datetime.now(timezone.utc)
+        row=self.report(future)
+        after=datetime.now(timezone.utc)
+        received=datetime.fromisoformat(row['receivedAt'])
+        # The server truncates to milliseconds.
+        self.assertGreaterEqual(received.timestamp(),before.timestamp()-0.001)
+        self.assertLessEqual(received,after)
+        self.assertNotEqual(row['receivedAt'],row['detectedAt'])
+        self.assertEqual(self.assign(row['id'])[1]['incident']['receivedAt'],row['receivedAt'])
+        conn=open_db(self.db)
+        with self.assertRaises(sqlite3.IntegrityError):
+            conn.execute("UPDATE incidents SET received_at='2099-01-01T00:00:00Z'")
+        conn.close()
+
+    def test_backup_restore_cli_wal_and_no_overwrite(self):
+        d=self.finding(); key=str(uuid4())
+        # Hold a connection so the committed WAL need not be checkpointed.
+        source=open_db(self.db)
+        self.report(d,key=key)
+        self.assertTrue(Path(self.db+'-wal').is_file())
+        backup=str(Path(self.temp.name)/'backup.sqlite')
+        restored=str(Path(self.temp.name)/'restored.sqlite')
+        tool=str(Path(__file__).with_name('server.py'))
+        def cli(action,src,dst):
+            return subprocess.run([sys.executable,tool,action,'--db',src,'--output',dst],capture_output=True,text=True,timeout=15)
+        self.assertEqual(cli('backup',self.db,backup).returncode,0)
+        saved=Path(backup).read_bytes()
+        self.assertNotEqual(cli('backup',self.db,backup).returncode,0)
+        self.assertEqual(Path(backup).read_bytes(),saved)
+        self.assertEqual(self.assign(d['id'])[0],200)
+        self.assertEqual(cli('restore',backup,restored).returncode,0)
+        self.assertNotEqual(cli('restore',backup,self.db).returncode,0)
+        source.close()
+        self.stop(); self.db=restored; self.start()
+        self.assertEqual(self.call('/incidents')[1]['items'][0]['status'],'open')
+        self.assertEqual(len(self.call(f"/incidents/{d['id']}/audit",'demo-a/auditor')[1]['items']),1)
+        self.assertEqual(self.report(d,key=key)['version'],1)
+        self.assertEqual(self.assign(d['id'])[0],200)
+
+    def test_migrate_existing_unversioned_schema(self):
+        row=self.report()
+        self.stop()
+        conn=open_db(self.db)
+        original=conn.execute("SELECT occurred_at FROM audit_events WHERE version=1").fetchone()[0]
+        conn.execute('DROP TRIGGER received_at_required')
+        conn.execute('DROP TRIGGER received_at_immutable')
+        conn.execute('ALTER TABLE incidents DROP COLUMN received_at')
+        conn.execute('PRAGMA user_version=0')
+        conn.close()
+        self.start()
+        updated=self.call('/incidents')[1]['items'][0]
+        self.assertEqual(updated['id'],row['id'])
+        self.assertEqual(updated['detectedAt'],row['detectedAt'])
+        self.assertEqual(updated['receivedAt'],original)
+        conn=open_db(self.db)
+        self.assertEqual(conn.execute('PRAGMA user_version').fetchone()[0],2)
+        conn.close()
 
 if __name__=='__main__': unittest.main()
