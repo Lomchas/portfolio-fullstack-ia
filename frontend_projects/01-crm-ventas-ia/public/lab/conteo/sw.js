@@ -1,5 +1,5 @@
 const prefix = "dl-" + self.registration.scope + "-";
-const cacheKey = prefix + "3";
+const cacheKey = prefix + "4";
 const urls = [
   "index.html",
   "app.mjs",
