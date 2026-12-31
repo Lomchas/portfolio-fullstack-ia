@@ -69,6 +69,8 @@ export interface QuoteItem {
 export interface Quote {
   id: string;
   leadId: string;
+  /** Legacy quotes have no reliable historical currency. */
+  currency?: string;
   number: string;
   items: QuoteItem[];
   discount: number; // %

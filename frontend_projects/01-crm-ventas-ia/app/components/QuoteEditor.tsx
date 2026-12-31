@@ -12,6 +12,8 @@ export function QuoteEditor({ quote, onBack }: { quote: Quote; onBack: () => voi
   const { state, dispatch } = useCrm();
   const [q, setQ] = useState<Quote>(quote);
   const lead = state.leads.find((l) => l.id === q.leadId);
+  const obligation=state.receivables.find(r=>r.quoteId===quote.id);
+  if(obligation)return <Card><Btn variant="ghost" onClick={onBack}>← Volver</Btn><h2 className="mt-2 text-2xl font-bold">{quote.number}</h2><p>Cotización bloqueada por obligación interna {obligation.ref}. Total {formatMoney(obligation.amount,"COP")} · pendiente. No acredita pago.</p></Card>;
   return (
     <div className="grid gap-3 lg:grid-cols-3">
       <Card className="lg:col-span-2">
@@ -19,6 +21,7 @@ export function QuoteEditor({ quote, onBack }: { quote: Quote; onBack: () => voi
         <h2 className="mt-2 text-2xl font-bold">{q.number}</h2>
         <div className="mt-3 grid gap-2 md:grid-cols-2">
           <div><p className="text-xs text-slate-400">Lead</p><Select value={q.leadId} onChange={(e) => setQ({ ...q, leadId: e.target.value })}>{state.leads.map((l) => <option key={l.id} value={l.id}>{l.company}</option>)}</Select></div>
+          <div><p className="text-xs text-slate-400">Moneda del importe (sin conversión)</p><Select value={q.currency??""} onChange={e=>setQ({...q,currency:e.target.value||undefined})}><option value="">No definida</option>{[...new Set(["COP","USD","EUR",...(q.currency?[q.currency]:[])])].map(c=><option key={c} value={c}>{c}</option>)}</Select></div>
           <div><p className="text-xs text-slate-400">Estado</p><Select value={q.status} onChange={(e) => setQ({ ...q, status: e.target.value as never })}><option value="borrador">borrador</option><option value="enviada">enviada</option><option value="aprobada">aprobada</option><option value="rechazada">rechazada</option></Select></div>
           <div><p className="text-xs text-slate-400">Descuento %</p><Input type="number" value={q.discount} onChange={(e) => setQ({ ...q, discount: Number(e.target.value) })} /></div>
           <div><p className="text-xs text-slate-400">Impuesto %</p><Input type="number" value={q.tax} onChange={(e) => setQ({ ...q, tax: Number(e.target.value) })} /></div>
@@ -43,7 +46,7 @@ export function QuoteEditor({ quote, onBack }: { quote: Quote; onBack: () => voi
       </Card>
       <Card>
         <p className="font-semibold">Total</p>
-        <p className="mt-2 text-3xl font-bold text-sky-300">{formatMoney(quoteTotal(q), state.settings.currency)}</p>
+        <p className="mt-2 text-3xl font-bold text-sky-300">{formatMoney(quoteTotal(q), q.currency??"Moneda por definir")}</p>
         <Badge className="mt-2 bg-white/10">{q.status}</Badge>
         {lead && <p className="mt-3 text-xs text-slate-400">Cliente: {lead.company}</p>}
       </Card>
