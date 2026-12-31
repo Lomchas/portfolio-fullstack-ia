@@ -5,6 +5,7 @@ import { useCrm, uid } from "../lib/store";
 import { quoteTotal } from "../lib/seed";
 import { formatDate, formatMoney } from "../lib/format";
 import { Badge, Btn, Card } from "../components/ui";
+import { WorkOrdersPanel } from "../components/WorkOrdersPanel";
 import { QuoteEditor } from "../components/QuoteEditor";
 import { previewReceivable, receivablesEnvelope, type Receivable } from "../lib/receivables";
 import { downloadText } from "../lib/csv";
@@ -69,6 +70,7 @@ export default function QuotesPage() {
         <p role="status" className="mt-2 text-sm text-amber-200">{notice}</p>
         {state.receivables.length>0&&<><div className="mt-3 overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Referencia</th><th>Fecha</th><th>Importe</th><th>Estado</th></tr></thead><tbody>{state.receivables.map(r=><tr key={r.id} className="border-t border-slate-800"><td>{r.ref}</td><td>{r.date}</td><td>{formatMoney(r.amount,r.currency)}</td><td>Pendiente</td></tr>)}</tbody></table></div><div className="mt-3"><Btn variant="ghost" onClick={()=>{try{downloadText("crm-cobros-reconix.json",JSON.stringify(receivablesEnvelope(state.receivables,crypto.randomUUID(),new Date().toISOString()),null,2),"application/json");}catch(e){setNotice((e as Error).message);}}}>Exportar a Reconix (sin datos personales)</Btn></div></>}
       </Card>
+      <WorkOrdersPanel/>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         {[...state.quotes].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).map((x) => {
           const lead = state.leads.find((l) => l.id === x.leadId);
@@ -83,6 +85,7 @@ export default function QuotesPage() {
                 <p className="mt-2 text-lg font-bold text-sky-300">{formatMoney(quoteTotal(x), x.currency??"Moneda por definir")}</p>
               </div>
               {x.status==="aprobada"&&!state.receivables.some(r=>r.quoteId===x.id)&&<div className="mt-3"><Btn variant="ghost" onClick={()=>{try{setPreview(previewReceivable(state,x.id,date));setNotice("");}catch(e){setPreview(undefined);setNotice((e as Error).message);}}}>Revisar obligación de cobro</Btn></div>}
+              {state.workOrders.some(r=>r.quoteId===x.id)&&<p className="mt-2 text-xs text-sky-300">Orden operativa registrada · sin despacho confirmado</p>}
               {state.receivables.some(r=>r.quoteId===x.id)&&<p className="mt-2 text-xs text-emerald-300">Obligación registrada · pendiente</p>}
             </Card>
           );

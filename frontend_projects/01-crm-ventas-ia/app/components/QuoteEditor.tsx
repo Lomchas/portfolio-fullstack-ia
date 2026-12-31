@@ -13,6 +13,8 @@ export function QuoteEditor({ quote, onBack }: { quote: Quote; onBack: () => voi
   const [q, setQ] = useState<Quote>(quote);
   const lead = state.leads.find((l) => l.id === q.leadId);
   const obligation=state.receivables.find(r=>r.quoteId===quote.id);
+  const work=state.workOrders.find(r=>r.quoteId===quote.id);
+  if(work&&!obligation)return <Card><Btn variant="ghost" onClick={onBack}>← Volver</Btn><h2 className="mt-2 text-2xl font-bold">{quote.number}</h2><p>Cotización bloqueada por orden operativa {work.id}. Entrega prevista {work.dueDate}; no acredita despacho.</p></Card>;
   if(obligation)return <Card><Btn variant="ghost" onClick={onBack}>← Volver</Btn><h2 className="mt-2 text-2xl font-bold">{quote.number}</h2><p>Cotización bloqueada por obligación interna {obligation.ref}. Total {formatMoney(obligation.amount,"COP")} · pendiente. No acredita pago.</p></Card>;
   return (
     <div className="grid gap-3 lg:grid-cols-3">
