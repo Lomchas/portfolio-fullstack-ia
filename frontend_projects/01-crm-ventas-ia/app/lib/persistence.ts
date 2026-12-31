@@ -69,3 +69,43 @@ export function shouldPersist(mode: string, reset: boolean, retry: boolean, seri
   if (mode !== "ready" && !(retry && mode === "write-error")) return false;
   return retry || serialized !== baseline;
 }
+
+/** An explicit full backup is stricter than legacy hydration; never invent or
+ * drop records to "repair" a restore, and reject dangling relationships. */
+export function completeBackup(value: unknown): boolean {
+  if (!storedShape(value) || !record(value)) return false;
+  const {users,pipelines,leads,activities,quotes,settings}=value;
+  if(!Array.isArray(users)||!users.length||!Array.isArray(pipelines)||!pipelines.length||
+    !Array.isArray(leads)||!Array.isArray(activities)||!Array.isArray(quotes)||!record(settings)) return false;
+  const unique=(items: Record<string,unknown>[])=>items.every(x=>typeof x.id==="string"&&!!x.id.trim())&&new Set(items.map(x=>x.id)).size===items.length;
+  if(![users,pipelines,leads,activities,quotes].every(unique)) return false;
+  const roles=["admin","gerente","vendedor"];
+  const userIds=new Set(users.map(x=>x.id)), leadIds=new Set(leads.map(x=>x.id));
+  if(users.some(u=>!roles.includes(u.role)))return false;
+  const stageIds=new Set<string>();
+  for(const p of pipelines){
+    if(!p.stages.length||!unique(p.stages))return false;
+    for(const stage of p.stages){
+      if(stageIds.has(stage.id)||stage.probability<0||stage.probability>100)return false;
+      stageIds.add(stage.id);
+    }
+  }
+  if(!["companyName","currency","activePipelineId","activeRole","activeUserId"].every(k=>typeof settings[k]==="string")||
+      !stringList(settings.lossReasons)||!stringList(settings.tags)||!roles.includes(String(settings.activeRole))||
+      !userIds.has(settings.activeUserId)||!pipelines.some(p=>p.id===settings.activePipelineId))return false;
+  if(leads.some(l=>!userIds.has(l.ownerId)||!pipelines.some(p=>p.id===l.pipelineId&&p.stages.some((s:{id:string})=>s.id===l.stageId))||
+      !["open","won","lost","archived"].includes(l.status)||
+      (l.lostReason!==undefined&&typeof l.lostReason!=="string")||
+      (l.score!==undefined&&(typeof l.score!=="number"||!Number.isFinite(l.score)))))return false;
+  if(activities.some(a=>!leadIds.has(a.leadId)||!userIds.has(a.createdBy)||
+     !["llamada","email","whatsapp","reunion","nota","tarea"].includes(a.type)||
+     (a.reminder!==undefined&&typeof a.reminder!=="string")))return false;
+  if(quotes.some(q=>!leadIds.has(q.leadId)||!unique(q.items)||
+     !["borrador","enviada","aprobada","rechazada"].includes(q.status)))return false;
+  return true;
+}
+
+export function restoreCrmStorage(access: StorageAccess, expected: string|null, value: unknown): WriteResult {
+  if(!completeBackup(value))throw Error("Copia incompleta o con relaciones inválidas.");
+  return writeCrmStorage(access,expected,JSON.stringify(value));
+}

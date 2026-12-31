@@ -1,7 +1,7 @@
 import { mount } from "../pipeline.mjs";
 import * as engine from "./engine.mjs";
-import { quote } from "./budget.mjs";
-import { $, card, esc, num, csv } from "../shared.mjs";
+import { quote, coverageReport } from "./budget.mjs";
+import { $, card, esc, num, csv, table } from "../shared.mjs";
 import { readEntries } from "../session.mjs";
 let prices = new Map(),
   qty = new Map(), budget = 1200000;
@@ -25,23 +25,27 @@ mount(
  <p>Se sugieren empaques completos. Priorizar asigna el presupuesto primero al producto con menos días de inventario, hasta su objetivo. Puedes ajustar cada cantidad. Procesar el mismo lote conserva cambios manuales; guarda la sesión JSON para retomar otro día.</p>
  <div class="scroll"><table class="buy"><thead><tr>${["Proveedor / SKU", "Venta diaria", "Saldo + tránsito", "Objetivo", "Sugerido", "COP / unidad", "Paquetes", "Subtotal"].map((t) => "<th>" + t + "</th>").join("")}</tr></thead><tbody>
  ${r.rows.map(([v, k, daily, target, stock, rec], i) => `<tr><td><b>${esc(k)}</b><br>${esc(v)}</td><td>${daily}</td><td>${stock}</td><td>${target}</td><td>${rec} ud.</td><td><input aria-label="Precio de ${esc(k)}" type="number" min="1" placeholder="Precio" value="${prices.get(k) ?? ""}" data-price="${i}"></td><td><input aria-label="Paquetes de ${esc(k)}" type="number" min="0" value="${qty.get(k) ?? rec / r.packs[k]}" data-pack="${i}"> × ${r.packs[k]}</td><td id="cost${i}"></td></tr>`).join("")}
- </tbody></table></div><p id="warning" role="status"></p><div id="orders"></div><p>${esc(r.note)} Revisa los precios unitarios en COP. El presupuesto cubre solo mercancía.</p>`;
+ </tbody></table></div><p id="warning" role="status"></p><div id="orders"></div><div id="coverage"></div><p>${esc(r.note)} Revisa los precios unitarios en COP. El presupuesto cubre solo mercancía.</p>`;
     const indices = new Map(r.rows.map((a, i) => [a[1], i]));
     function update(optimize = false) {
       $("#orders").innerHTML = "";
+      $("#coverage").innerHTML = "";
       $(".metrics").innerHTML = "";
       $("#warning").textContent = "";
       document
         .querySelectorAll("[id^=cost]")
         .forEach((el) => (el.textContent = "—"));
       try {
-        const { total, lines, balance } = quote(
+        const result = quote(
           r,
           prices,
           qty,
           $("#budget").valueAsNumber,
           optimize,
         );
+        const { total, lines, balance } = result;
+        const report = coverageReport(result);
+        $("#coverage").innerHTML = `<h3>Cobertura proyectada por SKU</h3><p>Brecha positiva: unidades aún faltantes tras la propuesta; no es una garantía de disponibilidad.</p>${table(report.columns, report.rows)}`;
         const groups = new Map();
         for (const l of lines) {
           const i = indices.get(l.sku);
@@ -67,6 +71,10 @@ mount(
               num(-balance) +
               ". Reduce paquetes o prioriza por cobertura para habilitar la descarga.",
           );
+        const exportReport = document.createElement("button");
+        exportReport.textContent = "Descargar revisión consolidada CSV";
+        exportReport.onclick = () => csv("revision-abasto", [report.columns, ...report.rows]);
+        $("#orders").append(exportReport);
         if (!groups.size)
           throw Error("Sin unidades para pedir con estas cantidades.");
         for (const [v, items] of groups) {

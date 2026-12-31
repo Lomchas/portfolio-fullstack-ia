@@ -1,7 +1,8 @@
 import { mount } from "../pipeline.mjs";
 import * as engine from "./engine.mjs";
-import { $, card, esc, csv, run } from "../shared.mjs";
-import { readEntries } from "../session.mjs";
+import { $, card, esc, csv, run, table } from "../shared.mjs";
+import { parseSession } from "../session.mjs";
+import { validateOwners, carryAssignments, queueSummary } from "./handoff.mjs";
 let owners = new Map();
 mount(
   engine,
@@ -13,9 +14,15 @@ mount(
       `<div class="bar"><h2>Entrega de turno</h2><span class="badge">${r.duplicates} duplicados omitidos</span></div>
  <div class="bar"><label>Equipo<select id="team"><option value="">Todos</option>${teams.map((t) => "<option>" + esc(t) + "</option>").join("")}</select></label>
  <label>Cola<select id="view"><option value="">Todos los abiertos</option><option>Vencido</option><option>Avisar</option><option>En plazo</option><option>Sin asignar</option></select></label>
- <button id="out">Descargar turno</button></div><div id="tickets"></div>
+ <button id="out">Descargar turno</button></div><div class="bar"><label>Recuperar responsables de turno anterior<input id="carry" type="file" accept=".json,application/json"></label><button id="summary-out">Resumen por equipo CSV</button></div><p id="carry-status" role="status"></p><div id="queue-summary"></div><div id="tickets"></div>
  <p>${esc(r.note)} Guarda la sesión JSON para retomar las asignaciones más adelante o antes de cambiar de archivo.</p>`;
+    function summary() {
+      const report = queueSummary(r.rows, owners);
+      $("#queue-summary").innerHTML = table(report.columns, report.rows);
+      $("#summary-out").onclick = run(() => csv("resumen-turno", [report.columns, ...report.rows]));
+    }
     function draw() {
+      summary();
       const team = $("#team").value,
         v = $("#view").value;
       const rows = r.rows.filter(
@@ -36,6 +43,7 @@ mount(
           owner = e.target.value.trim();
         if (owner) owners.set(id, owner);
         else owners.delete(id);
+        summary();
       };
       $("#tickets").onchange = () => {
         if (v === "Sin asignar") draw();
@@ -50,6 +58,22 @@ mount(
         ]),
       );
     }
+    const carryInput = $("#carry");
+    let carryRevision = 0;
+    carryInput.onchange = run(async () => {
+      const revision = ++carryRevision;
+      const file = carryInput.files[0];
+      if (!file) return;
+      try {
+        if (file.size > 1600000) throw Error("Sesión demasiado grande.");
+        const prior = parseSession(await file.text(), "guardia", engine.processBatch, validateOwners);
+        if (!carryInput.isConnected || revision !== carryRevision) return;
+        const merged = carryAssignments(r, owners, prior);
+        owners = merged.owners;
+        $("#carry-status").textContent = `${merged.carried} recuperados; ${merged.already} conservados; ${merged.changed} cambiaron equipo; ${merged.absent} ya no están abiertos.`;
+        draw();
+      } finally { if (revision === carryRevision) carryInput.value = ""; }
+    });
     $("#team").onchange = $("#view").onchange = draw;
     draw();
   },
@@ -62,9 +86,6 @@ mount(
   "Admite el archivo de pendientes de Campo. En prioridad usa alta, media o baja. En estado usa abierto o cerrado. Minutos indica el tiempo transcurrido.",
   {
     capture: () => ({ owners: [...owners] }),
-    validate: (s, r) => ({
-      owners: readEntries(s?.owners, new Set(r.rows.map(row => row[0])),
-        v => typeof v === "string" && v.trim().length > 0 && v.length <= 60 && !/[\r\n]/.test(v)),
-    }),
+    validate: validateOwners,
   },
 );

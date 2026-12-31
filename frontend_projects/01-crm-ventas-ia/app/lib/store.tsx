@@ -5,7 +5,7 @@ import { seedPipelines, seedSettings, seedUsers } from "./seed";
 import { seedLeads } from "./seed-leads";
 import { seedLeads2 } from "./seed-leads2";
 import { seedActivities, seedQuotes } from "./seed-misc";
-import { readCrmStorage, writeCrmStorage, serializeCrm, storedShape, shouldPersist } from "./persistence";
+import { readCrmStorage, writeCrmStorage, serializeCrm, storedShape, shouldPersist, completeBackup, restoreCrmStorage } from "./persistence";
 
 export interface CrmState {
   users: User[];
@@ -136,11 +136,13 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
   const [state, rawDispatch] = useReducer(reducer, undefined as unknown as CrmState, initialState);
   const [status, setStatus] = useState<StorageStatus>("loading");
   const [hasOriginal, setHasOriginal] = useState(false);
+  const [backupNotice,setBackupNotice]=useState("");
   const mode = useRef<StorageStatus>("loading");
   const expected = useRef<string | null>(null);
   const original = useRef<string | null>(null);
   const baseline = useRef("");
   const forceReset = useRef(false);
+  const changes = useRef(0);
   const setMode = useCallback((value: StorageStatus) => {
     mode.current = value; setStatus(value);
   }, []);
@@ -185,6 +187,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
       if (mode.current !== "ready") return; // Recovery must use explicit banner action.
       forceReset.current = true;
     } else if (action.type === "HYDRATE") return;
+    changes.current++;
     rawDispatch(action);
   }, []);
   const resetRecovery = () => {
@@ -193,7 +196,29 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     const result = readCrmStorage(() => localStorage, {...initialState(),hydrated:true}, sanitize);
     if (result.kind === "unavailable") { setMode("unavailable"); return; }
     expected.current = result.raw; original.current = result.raw; setHasOriginal(result.raw !== null);
-    forceReset.current = true; rawDispatch({type:"RESET_DEMO"});
+    changes.current++;forceReset.current = true; rawDispatch({type:"RESET_DEMO"});
+  };
+  const importBackup=async (event:React.ChangeEvent<HTMLInputElement>)=>{
+    const input=event.currentTarget;
+    try {
+      const file=input.files?.[0];if(!file)return;
+      if(file.size>5_000_000)throw Error("Máximo 5 MB.");
+      if(mode.current==="unavailable"||mode.current==="conflict"||mode.current==="loading")throw Error("Vuelve a leer el almacenamiento antes de restaurar.");
+      const revision=changes.current, expectedRaw=expected.current;
+      const raw:unknown=JSON.parse(await file.text());
+      if(changes.current!==revision||expected.current!==expectedRaw)throw Error("El estado cambió durante la lectura; vuelve a seleccionar el archivo.");
+      if(!completeBackup(raw))throw Error("Copia incompleta o con relaciones inválidas.");
+      const restored=sanitize(raw);
+      if(!restored)throw Error("Copia inválida o no compatible.");
+      if(!window.confirm("¿Reemplazar todos los registros locales con esta copia? Descarga primero el estado actual si lo necesitas."))return;
+      const serialized=serializeCrm(restored);
+      const result=restoreCrmStorage(()=>localStorage,expectedRaw,JSON.parse(serialized));
+      if(result.kind!=="saved")throw Error("No se restauró: almacenamiento bloqueado o cambiado. El estado anterior sigue intacto.");
+      expected.current=result.raw;original.current=result.raw;setHasOriginal(true);
+      changes.current++;baseline.current=serialized;setMode("ready");rawDispatch({type:"HYDRATE",state:restored});
+      setBackupNotice("Copia restaurada.");
+    } catch(error){setBackupNotice(error instanceof Error?error.message:"No se restauró la copia.");}
+    finally{input.value="";}
   };
   const value = useMemo(() => ({ state, dispatch }), [state,dispatch]);
   const message = status === "invalid"
@@ -216,6 +241,14 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
       </div>
       <p className="mt-2 text-xs">Las descargas permanecen en tu dispositivo. Pueden contener información privada; no las compartas sin revisar.</p>
     </section>}
+    {status !== "loading" && <details className="border-b border-slate-800 px-4 py-2 text-sm">
+      <summary className="cursor-pointer font-medium">Copias de seguridad locales</summary>
+      <p className="mt-2 text-slate-300">Exporta todos los registros o restaura una copia de este CRM; no se envían archivos fuera del dispositivo.</p>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <button type="button" className="rounded border border-slate-500 px-3 py-2" onClick={()=>downloadLocal(serializeCrm(state),"crm-respaldo.json")}>Descargar copia JSON</button>
+        <label>Restaurar copia JSON <input type="file" accept=".json" onChange={importBackup}/></label>
+      </div><p role="status" className="mt-2">{backupNotice}</p>
+    </details>}
     {children}
   </CrmContext.Provider>;
 }

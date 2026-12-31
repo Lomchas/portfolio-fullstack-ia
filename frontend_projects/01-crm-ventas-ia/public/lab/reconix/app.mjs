@@ -35,9 +35,10 @@ const demo = {
 };
 import { readFile } from "../csv.mjs";
 import { reconcile } from "./engine.mjs";
+import { readBackendJSON, restoreReconix, reconixSnapshot } from "../backend-session.mjs";
 shell(
   "Caja",
-  "Compara banco y contabilidad. Los dos archivos se procesan en tu navegador y se descartan al recargar.",
+  "Compara banco y contabilidad. Los archivos se procesan en tu navegador. Guarda una sesión JSON antes de recargar para retomar el trabajo.",
 );
 const sides = ["bank", "ledger"],
   labels = ["Extracto bancario", "Libro contable"];
@@ -50,17 +51,29 @@ let batch = demo,
   source = "Ejemplo · Cierre de caja",
   result;
 $("#app").innerHTML =
-  `<div class="bar tools"><h2 id="source"></h2><div class="bar"><button class="secondary" id="demo">Ejemplo</button><button id="load">Importar dos CSV</button></div></div>
+  `<div class="bar tools"><h2 id="source"></h2><div class="bar"><button class="secondary" id="demo">Ejemplo</button><button id="load">Importar dos CSV</button><button class="secondary" id="saveSession">Guardar sesión JSON</button><label>Restaurar sesión<input type="file" id="restoreSession" accept=".json,application/json"></label></div></div>
 <dialog id="files"><h2>Preparar conciliación</h2><p>CSV con cabeceras, separado por coma, punto y coma o tabulador. Usa fecha AAAA-MM-DD y pesos enteros con signo. Hasta 1.000 filas por lado.</p><form>${sides.map((s, i) => "<label>" + labels[i] + '<input type="file" accept=".csv" required id="' + s + '"></label><div class="mapping" id="map' + s + '"></div>').join("")}<p id="issue" role="alert"></p><div class="bar"><button type="button" class="secondary" id="cancel">Cancelar</button><button>Comparar</button></div></form></dialog>
 <div class="metrics"></div><section class="panel"><div class="bar"><h2>Movimientos del banco</h2><div class="bar"><label>Margen de fecha <select id="days" style="width:auto">${Array.from({ length: 8 }, (_, i) => '<option value="' + i + '">± ' + i + " d</option>").join("")}</select></label><label><input type="checkbox" id="filter"> Solo pendientes</label></div></div><div class="track"><i></i></div><div class="scroll" id="rows"></div></section>
 <div class="grid"><section class="panel"><h2>Libro sin conciliar</h2><div id="open"></div></section><section class="panel"><h2>Control de revisión</h2><p>El saldo es banco menos libro. Un saldo de cero no descarta duplicados. Solo se permite asignar una vez cada asiento con la misma referencia normalizada e importe dentro del margen de fecha.</p><div id="trail"></div><div class="bar"><button id="out">Informe CSV</button><button id="audit" class="secondary">Registro JSON</button></div></section></div>
 <details><summary>Plantillas y contrato de API</summary><p>La API POST /api/v1/reconix admite bank, ledger, days y decisions. Para probarla usa únicamente datos ficticios.</p><div class="bar"><button id="bankCSV">Banco CSV</button><button id="ledgerCSV">Libro CSV</button><button id="example">Ejemplo JSON</button></div></details>
 <dialog id="review"><h2>Resolver ambigüedad</h2><p id="target"></p><form id="verify"><label>Asiento contable<select id="choice" required></select></label><label>Motivo<input id="reason" minlength="4" maxlength="200" required placeholder="Ej. Soporte de caja 247"></label><p id="warning"></p><div class="bar"><button type="button" class="secondary" id="back">Cancelar</button><button>Confirmar cruce</button></div></form></dialog>`;
 const files = {};
+$("#saveSession").onclick = run(() =>
+  download("reconix-sesion.json", JSON.stringify(reconixSnapshot(batch, decisions, log), null, 2)));
+$("#restoreSession").onchange = run(async (e) => {
+  try {
+    const next = restoreReconix(await readBackendJSON(e.target.files[0]));
+    if (!confirm("¿Restaurar esta sesión y reemplazar el lote actual?")) return;
+    ({batch, decisions, log, result} = next);
+    source = "Sesión restaurada · Historial local no autenticado";
+    $("#days").value = batch.days;
+    show();
+  } finally { e.target.value = ""; }
+});
 function reset(next, label) {
   const checked = reconcile(next);
   if (
-    decisions.length &&
+    log.length &&
     !confirm("Se descartarán las decisiones de esta sesión. ¿Continuar?")
   )
     return false;
@@ -204,6 +217,7 @@ function show() {
 }
 let selected;
 function decide(next, event) {
+  if (log.length >= 10000) throw Error("Límite de historial alcanzado; exporta la sesión y empieza otro lote.");
   const updated = reconcile({ ...batch, decisions: next });
   decisions = next;
   result = updated;

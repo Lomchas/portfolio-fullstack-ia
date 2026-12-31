@@ -49,3 +49,10 @@ export function quote(plan, prices, quantities, limit, optimize = false) {
   }
   return { total, lines, balance: limit - total };
 }
+
+// All rows, including unfunded or already covered SKUs, for a reproducible review.
+export function coverageReport(result) {
+  const columns = ['Proveedor','SKU','Objetivo','Saldo + tránsito','Unidades propuestas','Saldo proyectado','Brecha pendiente','Costo COP'];
+  const rows = result.lines.map(l => [l.vendor,l.sku,l.target,l.stock,l.units,l.stock+l.units,Math.max(0,l.target-l.stock-l.units),l.subtotal]);
+  return { columns, rows, pending: rows.filter(r=>r[6]>0).length };
+}

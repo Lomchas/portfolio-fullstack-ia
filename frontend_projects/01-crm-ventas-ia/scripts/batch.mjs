@@ -1,7 +1,7 @@
 import { readFile, writeFile, rename, stat, rm } from "node:fs/promises";
 import { processBatch as abasto } from "../public/lab/abasto/engine.mjs";
 import { processBatch as guardia } from "../public/lab/guardia/engine.mjs";
-import { quote } from "../public/lab/abasto/budget.mjs";
+import { quote, coverageReport } from "../public/lab/abasto/budget.mjs";
 import { encode } from "../public/lab/batch.mjs";
 import { resolve } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
@@ -32,7 +32,7 @@ if (budget !== undefined) {
   columns = ["Proveedor", "SKU", "Paquetes", "Unidades por paquete", "Cantidad", "COP unitario", "Total COP"];
   rows = result.lines.filter(l => l.units > 0)
     .map(l => [l.vendor, l.sku, l.qty, l.pack, l.units, l.price, l.subtotal]);
-  summary = { budget, total: result.total, balance: result.balance };
+  summary = { budget, total: result.total, balance: result.balance, pendingReferences: coverageReport(result).pending };
 }
 const csv = encode([columns, ...rows]);
 const tmp = output + "." + randomUUID() + ".tmp";

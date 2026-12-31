@@ -19,8 +19,10 @@ import Network from "./Network.vue";
 import seed from "./seed.json";
 import { plan, apply, balance, type Snapshot, type Move } from "./plan";
 import { parseInventory, template } from "./inventory";
+import { readBackup } from "./backup";
 const key = "norte-inventario-v2";
-let last = localStorage.getItem(key);
+let last: string | null = null;
+const recovery = ref(false);
 const edit = ref(false);
 const draft = ref("");
 const stores = ref<string[]>([]);
@@ -54,6 +56,7 @@ async function persist(next: Snapshot, custom: boolean) {
     last = serialized;
     state.value = next;
     own.value = custom;
+    recovery.value = false;
   };
   if (navigator.locks) await navigator.locks.request(key, save);
   else save();
@@ -69,7 +72,7 @@ async function replaceInventory(useExample = false) {
           [b, c, 0],
         ]);
     if (
-      (own.value || state.value.history.length) &&
+      (recovery.value || own.value || state.value.history.length) &&
       !confirm(
         "Se reemplazarán el inventario y el historial local. Exporta primero los movimientos que necesites. ¿Continuar?",
       )
@@ -108,10 +111,36 @@ const tab = ref(0),
 const busy = ref(false),
   error = ref(""),
   info = ref(false);
-if (last) {
-  const saved = JSON.parse(last);
-  state.value = saved.next;
-  own.value = saved.custom;
+try {
+  last = localStorage.getItem(key);
+  if (last !== null) {
+    const saved = readBackup(last);
+    state.value = saved.next;
+    own.value = saved.custom;
+  }
+} catch {
+  recovery.value = true;
+  error.value = "No se pudieron leer los datos guardados. Se muestra el ejemplo sin sustituir el original.";
+}
+function downloadBackup(original = false) {
+  const data = original ? last : JSON.stringify({next: state.value, custom: own.value});
+  if (data === null) return;
+  const a=document.createElement("a");
+  const url=URL.createObjectURL(new Blob([data], {type:"application/json"}));
+  a.href=url;a.download=original?"norte-original.json":"norte-respaldo.json";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+async function restoreBackup(e: Event) {
+  const input=e.target as HTMLInputElement;
+  try {
+    const file=input.files?.[0]; if(!file)return;
+    if(file.size>5_000_000)throw Error("Máximo 5 MB.");
+    const restored=readBackup(await file.text());
+    if(!confirm("¿Reemplazar el inventario e historial local con esta copia?"))return;
+    await persist(restored.next,restored.custom);
+    error.value="";edit.value=false;tab.value=1;
+  } catch(err) {error.value=String((err as Error).message);}
+  finally {input.value="";}
 }
 const preview = computed(() =>
   plan(state.value, demand.value, capacity.value, factors.value),
@@ -131,7 +160,7 @@ function confirmPlan() {
   modal.value?.showModal();
 }
 async function send() {
-  if (busy.value) return;
+  if (busy.value || recovery.value) return;
   busy.value = true;
   error.value = "";
   const payload = {
@@ -246,6 +275,8 @@ function csv(moves: Move[]) {
       se venda cada unidad. Los movimientos confirmados se guardan en este
       navegador.
     </div>
+    <div v-if="recovery" class="notice" role="alert">El original está protegido. Restaura una copia o aplica un inventario explícitamente.<button @click="downloadBackup(true)" :disabled="last === null">Descargar original</button></div>
+    <div class="bar"><button class="white" @click="downloadBackup()">Copia JSON completa</button><label>Restaurar copia JSON <input type="file" accept=".json" @change="restoreBackup"/></label></div>
     <div v-if="error" class="notice">
       {{ error }} <button @click="error = ''">Cerrar</button>
     </div>
@@ -370,7 +401,7 @@ function csv(moves: Move[]) {
           </p>
           <button
             class="primary"
-            :disabled="!preview.total || busy || !!error"
+            :disabled="!preview.total || busy || !!error || recovery"
             @click="confirmPlan"
           >
             Revisar plan <ArrowRight />
