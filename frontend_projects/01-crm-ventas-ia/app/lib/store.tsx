@@ -136,6 +136,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
   const [state, rawDispatch] = useReducer(reducer, undefined as unknown as CrmState, initialState);
   const [status, setStatus] = useState<StorageStatus>("loading");
   const [hasOriginal, setHasOriginal] = useState(false);
+  const [backupNotice,setBackupNotice]=useState("");
   const mode = useRef<StorageStatus>("loading");
   const expected = useRef<string | null>(null);
   const original = useRef<string | null>(null);
@@ -195,6 +196,25 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     expected.current = result.raw; original.current = result.raw; setHasOriginal(result.raw !== null);
     forceReset.current = true; rawDispatch({type:"RESET_DEMO"});
   };
+  const importBackup=async (event:React.ChangeEvent<HTMLInputElement>)=>{
+    const input=event.currentTarget;
+    try {
+      const file=input.files?.[0];if(!file)return;
+      if(file.size>5_000_000)throw Error("Máximo 5 MB.");
+      const restored=sanitize(JSON.parse(await file.text()));
+      if(!restored)throw Error("Copia inválida o no compatible.");
+      const before=readCrmStorage(()=>localStorage,{...initialState(),hydrated:true},sanitize);
+      if(before.kind==="unavailable")throw Error("No se puede acceder al almacenamiento.");
+      if(!window.confirm("¿Reemplazar todos los registros locales con esta copia? Descarga primero el estado actual si lo necesitas."))return;
+      const serialized=serializeCrm(restored);
+      const result=writeCrmStorage(()=>localStorage,before.raw,serialized);
+      if(result.kind!=="saved")throw Error("No se restauró: almacenamiento bloqueado o cambiado. El estado anterior sigue intacto.");
+      expected.current=result.raw;original.current=result.raw;setHasOriginal(true);
+      baseline.current=serialized;setMode("ready");rawDispatch({type:"HYDRATE",state:restored});
+      setBackupNotice("Copia restaurada.");
+    } catch(error){setBackupNotice(error instanceof Error?error.message:"No se restauró la copia.");}
+    finally{input.value="";}
+  };
   const value = useMemo(() => ({ state, dispatch }), [state,dispatch]);
   const message = status === "invalid"
     ? "Los datos locales originales no se pudieron leer. No se han sustituido; esta vista usa datos de demostración y sus cambios no se guardan."
@@ -216,6 +236,14 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
       </div>
       <p className="mt-2 text-xs">Las descargas permanecen en tu dispositivo. Pueden contener información privada; no las compartas sin revisar.</p>
     </section>}
+    {status !== "loading" && <details className="border-b border-slate-800 px-4 py-2 text-sm">
+      <summary className="cursor-pointer font-medium">Copias de seguridad locales</summary>
+      <p className="mt-2 text-slate-300">Exporta todos los registros o restaura una copia de este CRM; no se envían archivos fuera del dispositivo.</p>
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <button type="button" className="rounded border border-slate-500 px-3 py-2" onClick={()=>downloadLocal(serializeCrm(state),"crm-respaldo.json")}>Descargar copia JSON</button>
+        <label>Restaurar copia JSON <input type="file" accept=".json" onChange={importBackup}/></label>
+      </div><p role="status" className="mt-2">{backupNotice}</p>
+    </details>}
     {children}
   </CrmContext.Provider>;
 }
