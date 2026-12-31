@@ -1,5 +1,7 @@
 # Campo → Guardia · vertical empresarial local
 
+**[Guía independiente del piloto empresarial: incidencias e inventario V6](../docs/proyectos/piloto-empresarial.md).**
+
 Piloto **sintético y local** separado de los laboratorios. No es un SaaS seguro para producción. Python 3.12+, SQLite WAL, biblioteca estándar, cero servicios externos. Docker no estaba disponible en el entorno de ejecución; PostgreSQL/RLS, OIDC real, TLS, revocación, backups programados y sincronización offline quedan pendientes. No introducir información real ni exponer el puerto hacia internet.
 
 ## Arrancar
