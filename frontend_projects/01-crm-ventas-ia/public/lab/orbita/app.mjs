@@ -8,7 +8,6 @@ import {
   run,
   shell,
   download,
-  persistence,
   message,
 } from "../shared.mjs";
 shell(
@@ -29,23 +28,28 @@ const example = [
   days: [3, 6, 4, 5, 3, 1][i],
   after: [[], [1], [1], [3], [2, 4], [5]][i],
 }));
-const legacyTasks = persistence("orbita-v1", example);
-let tasks = legacyTasks.read(),
-  undo = [];
+let tasks=example, undo=[];
 $("#app").innerHTML =
   '<section class="panel bar" style="margin-top:16px"><label>Proyecto<input id="project" maxlength="60"></label><label>Fecha inicial<input id="start" type="date" min="2000-01-01" max="2099-12-31"></label><label><input type="checkbox" id="weekdays"> Solo lunes a viernes</label><label>Días no laborables<input id="holidays" maxlength="1200" placeholder="2027-01-01, 2027-01-11"></label><button id="blank" class="secondary">Nuevo plan</button></section><div class="metrics"></div><section class="panel"><div class="bar"><h2>Ruta crítica</h2><div class="bar"><button id="undo" class="secondary">Deshacer</button><button id="add">＋ Tarea</button></div></div><div class="scroll"><div id="chart" style="min-width:560px"></div></div><p>Selecciona una barra para editarla. Naranja indica tareas sin margen de retraso. Las coincidencias de personal se señalan sin cambiar las fechas. Los días no laborables se descuentan cuando los indicas.</p></section><div class="grid"><section class="panel"><h2 id="mode"></h2><form><label>Tarea<input name="task" required maxlength="60"></label><label>Responsable<input name="owner" maxlength="50"></label><label>Duración en días<input type="number" min="1" max="365" name="days" required></label><div id="deps"></div><div class="bar"><button>Guardar cambios</button><button type="button" id="remove" class="danger">Eliminar</button></div></form></section><section class="panel"><h2>Carga de trabajo</h2><label>Plazo en días de trabajo<input type="number" min="1" max="30000" value="15" id="deadline"></label><div id="detail"></div><div class="bar"><button id="download">Plan JSON</button><button id="export" class="secondary">Cronograma CSV</button></div><label>Importar plan JSON<input type="file" accept=".json"></label><p>El plan se guarda en este navegador. La importación sustituye el escenario y admite deshacer.</p></section></div>';
 const form = $("form");
 let editing;
-const pref = persistence("orbita-config-v2", {
+const defaults = {
   project: "Apertura · tienda norte",
   start: new Date().toLocaleDateString("sv-SE"),
   weekdays: true,
   limit: 15,
-});
-const store = persistence("orbita-state-v3", { tasks, settings: pref.read() });
-const saved = store.read();
-tasks = saved.tasks;
-let settings = { holidays: [], ...saved.settings };
+};
+const storageKey="orbita-state-v3";
+let last=null, recovery=false, settings={holidays:[],...defaults};
+try {
+ last=localStorage.getItem(storageKey);
+ const saved=last!==null?JSON.parse(last):{tasks:JSON.parse(localStorage.getItem("orbita-v1")??"null")??example,settings:JSON.parse(localStorage.getItem("orbita-config-v2")??"null")??defaults};
+ if(!Array.isArray(saved.tasks))throw Error("Plan inválido");
+ const valid=checkedConfig(saved.settings,saved.tasks);tasks=saved.tasks;settings=valid;
+} catch { recovery=true;message("No se pudo leer el plan original. No se sustituirá sin confirmación. Descarga el original o importa una copia."); }
+const recoveryPanel=document.createElement("section");recoveryPanel.className="panel";recoveryPanel.hidden=!recovery;
+recoveryPanel.textContent="Recuperación local · se muestra el ejemplo. ";
+const rawButton=document.createElement("button");rawButton.textContent="Descargar original";rawButton.disabled=last===null;rawButton.onclick=()=>download("orbita-original.json",last);recoveryPanel.append(rawButton);$("#app").prepend(recoveryPanel);
 function displayConfig(config) {
   $("#holidays").value = config.holidays.join(", ");
   $("#start").value = config.start;
@@ -63,9 +67,12 @@ function checkedConfig(config, next = tasks) {
   calendar(schedule(next), normalized.start, normalized.weekdays, normalized.holidays);
   return normalized;
 }
-function saveState(next, config) {
+function saveState(next, config, replace=false) {
+  if(!Array.isArray(next))throw Error("Tareas inválidas.");
+  if(recovery&&!replace)throw Error("Antes de editar, recupera un plan JSON o crea explícitamente un nuevo plan.");
+  if(localStorage.getItem(storageKey)!==last)throw Error("El plan cambió en otra pestaña. Recarga para revisarlo.");
   const validated = checkedConfig(config, next);
-  store.save({tasks:next, settings:validated});
+  const data=JSON.stringify({tasks:next,settings:validated});localStorage.setItem(storageKey,data);last=data;recovery=false;recoveryPanel.hidden=true;
   tasks = next;
   settings = validated;
 }
@@ -81,7 +88,7 @@ function prefs() {
 }
 $("#blank").onclick = run(() => {
   if (confirm("¿Iniciar otro plan? Exporta primero el actual.")) {
-    commit([], {...settings, project:""});
+    commit([], {...settings, project:""}, true);
   }
 });
 for (const id of ["#start", "#weekdays", "#project", "#deadline", "#holidays"])
@@ -207,9 +214,9 @@ function draw() {
       ]),
     ]);
 }
-function commit(next, config = settings) {
+function commit(next, config = settings, replace=false) {
   const prior = { tasks, config: settings };
-  saveState(next, config);
+  saveState(next, config, replace);
   undo = [...undo.slice(-19), prior];
   displayConfig(settings);
   draw();
@@ -259,11 +266,12 @@ $("input[type=file]").onchange = run(async (e) => {
   if (!f) return;
   if (f.size > 100000) throw Error("Máximo 100 KB");
   const raw = JSON.parse(await f.text());
-  if (Array.isArray(raw)) commit(raw);
+  if (Array.isArray(raw)) { if(recovery&&!confirm("¿Reemplazar el plan original con la copia importada?"))return; commit(raw,settings,true); }
   else {
     if (!raw || typeof raw !== "object" || !raw.settings)
       throw Error("Configuración inválida.");
-    commit(raw.tasks, raw.settings);
+    if(recovery&&!confirm("¿Reemplazar el plan original con la copia importada?"))return;
+    commit(raw.tasks, raw.settings,true);
   }
   message("Plan importado.");
 });
