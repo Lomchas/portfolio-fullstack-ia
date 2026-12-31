@@ -1,3 +1,4 @@
+import { validWorkOrders } from "./work-orders.ts";
 import { validReceivables } from "./receivables.ts";
 /** Persistencia exclusivamente local. Nunca escribe durante hidratación. */
 export const STORAGE_KEY = "crm-ia-v1";
@@ -61,7 +62,7 @@ export function storedShape(value: unknown): boolean {
     for(const key of ["companyName","currency","activePipelineId","activeRole","activeUserId"]) if(key in s && typeof s[key]!=="string") return false;
     for(const key of ["lossReasons","tags"]) if(key in s && !stringList(s[key])) return false;
   }
-  return validReceivables(value);
+  return validReceivables(value)&&validWorkOrders(value);
 }
 
 

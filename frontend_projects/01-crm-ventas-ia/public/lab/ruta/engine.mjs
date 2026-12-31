@@ -1,3 +1,4 @@
+import { solveConstrained } from "./constrained.mjs";
 function check(ok, message) {
   if (!ok) throw new RangeError(message);
 }
@@ -66,6 +67,7 @@ export function solveRoute(body) {
     );
   }
   const dist = matrix ?? stops.map((a) => stops.map((b) => km(a, b)));
+  if (body.constraints !== undefined) return solveConstrained(body, dist);
   const costs = new Float64Array((all + 1) * n).fill(Infinity);
   const parent = new Int16Array(costs.length).fill(-1);
   for (let j = 0; j < n; j++) costs[(1 << j) * n + j] = dist[0][j + 1];

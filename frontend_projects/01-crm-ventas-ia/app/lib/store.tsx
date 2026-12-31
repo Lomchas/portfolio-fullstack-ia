@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useContext, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { addWorkOrder, type WorkOrder, type WorkPreview } from "./work-orders";
 import { addReceivable, type Receivable } from "./receivables";
 import type { Activity, AppSettings, Lead, Pipeline, Quote, User } from "./types";
 import { seedPipelines, seedSettings, seedUsers } from "./seed";
@@ -15,6 +16,7 @@ export interface CrmState {
   activities: Activity[];
   quotes: Quote[];
   receivables: Receivable[];
+  workOrders: WorkOrder[];
   settings: AppSettings;
   hydrated: boolean;
 }
@@ -43,6 +45,7 @@ function initialState(): CrmState {
     activities: seedActivities,
     quotes: seedQuotes,
     receivables: [],
+    workOrders: [],
     settings: seedSettings,
     hydrated: false
   };
@@ -69,6 +72,7 @@ function sanitize(raw: unknown): CrmState | null {
     activities: Array.isArray(r.activities) ? r.activities : [],
     quotes: Array.isArray(r.quotes) ? r.quotes : [],
     receivables: Array.isArray(r.receivables) ? r.receivables : [],
+    workOrders: Array.isArray(r.workOrders) ? r.workOrders : [],
     settings,
     hydrated: true
   };
@@ -83,7 +87,7 @@ function reducer(state: CrmState, action: Action): CrmState {
     case "UPDATE_LEAD":
       return { ...state, leads: state.leads.map((l) => (l.id === action.lead.id ? action.lead : l)) };
     case "DELETE_LEAD":
-      if(state.receivables.some(r=>r.leadId===action.id))return state;
+      if(state.receivables.some(r=>r.leadId===action.id)||state.workOrders.some(r=>r.leadId===action.id))return state;
       return { ...state, leads: state.leads.filter((l) => l.id !== action.id), activities: state.activities.filter((a) => a.leadId !== action.id), quotes: state.quotes.filter((q) => q.leadId !== action.id) };
     case "MOVE_LEAD": {
       const lead = state.leads.find((l) => l.id === action.id);
@@ -113,10 +117,10 @@ function reducer(state: CrmState, action: Action): CrmState {
     case "ADD_QUOTE":
       return { ...state, quotes: [action.quote, ...state.quotes] };
     case "UPDATE_QUOTE":
-      if(state.receivables.some(r=>r.quoteId===action.quote.id))return state;
+      if(state.receivables.some(r=>r.quoteId===action.quote.id)||state.workOrders.some(r=>r.quoteId===action.quote.id))return state;
       return { ...state, quotes: state.quotes.map((q) => (q.id === action.quote.id ? action.quote : q)) };
     case "DELETE_QUOTE":
-      if(state.receivables.some(r=>r.quoteId===action.id))return state;
+      if(state.receivables.some(r=>r.quoteId===action.id)||state.workOrders.some(r=>r.quoteId===action.id))return state;
       return { ...state, quotes: state.quotes.filter((q) => q.id !== action.id) };
     case "SET_PIPELINES":
       return { ...state, pipelines: action.pipelines };
@@ -129,7 +133,7 @@ function reducer(state: CrmState, action: Action): CrmState {
   }
 }
 
-const CrmContext = createContext<{ state: CrmState; dispatch: React.Dispatch<Action>; registerReceivable: (preview:Receivable)=>void } | null>(null);
+const CrmContext = createContext<{ state: CrmState; dispatch: React.Dispatch<Action>; registerReceivable: (preview:Receivable)=>void; registerWorkOrder:(preview:WorkPreview)=>void } | null>(null);
 
 type StorageStatus = "loading" | "ready" | "invalid" | "unavailable" | "write-error" | "conflict";
 function downloadLocal(data: string, name: string) {
@@ -190,6 +194,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { persist(state); }, [state,persist]);
   const dispatch = useCallback<React.Dispatch<Action>>(action => {
+    if((action.type==="DELETE_LEAD"&&state.workOrders.some(r=>r.leadId===action.id))||(action.type==="DELETE_QUOTE"&&state.workOrders.some(r=>r.quoteId===action.id))||(action.type==="UPDATE_QUOTE"&&state.workOrders.some(r=>r.quoteId===action.quote.id))){window.alert("Registro protegido por una orden operativa.");return;}
     if((action.type==="DELETE_LEAD"&&state.receivables.some(r=>r.leadId===action.id))||(action.type==="DELETE_QUOTE"&&state.receivables.some(r=>r.quoteId===action.id))||(action.type==="UPDATE_QUOTE"&&state.receivables.some(r=>r.quoteId===action.quote.id))){window.alert("El registro tiene una obligación de cobro vinculada y no se puede eliminar o modificar.");return;}
     if (action.type === "RESET_DEMO") {
       if (mode.current !== "ready") return; // Recovery must use explicit banner action.
@@ -197,7 +202,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     } else if (action.type === "HYDRATE") return;
     changes.current++;
     rawDispatch(action);
-  }, [state.receivables]);
+  }, [state.receivables,state.workOrders]);
   const resetRecovery = () => {
     if (!window.confirm("¿Reemplazar el almacenamiento local con datos de demostración? Descarga primero los datos originales si quieres conservarlos. Esta acción también descarta los cambios en memoria.")) return;
     // Authorize replacing only the exact value we just read.
@@ -236,7 +241,15 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     expected.current=result.raw;original.current=result.raw;baseline.current=serialized;setHasOriginal(true);
     changes.current++;rawDispatch({type:"HYDRATE",state:next});
   },[state]);
-  const value = useMemo(() => ({ state, dispatch, registerReceivable }), [state,dispatch,registerReceivable]);
+  const registerWorkOrder=useCallback((preview:WorkPreview)=>{
+    if(mode.current!=="ready"||!state.hydrated||baseline.current!==serializeCrm(state))throw Error("Espera a que los cambios locales estén guardados.");
+    const next={...state,workOrders:addWorkOrder(state,preview)};
+    const serialized=serializeCrm(next),result=writeCrmStorage(()=>localStorage,expected.current,serialized);
+    if(result.kind!=="saved")throw Error("No se registró la orden: almacenamiento bloqueado o cambió en otra pestaña.");
+    expected.current=result.raw;original.current=result.raw;baseline.current=serialized;setHasOriginal(true);
+    changes.current++;rawDispatch({type:"HYDRATE",state:next});
+  },[state]);
+  const value = useMemo(() => ({ state, dispatch, registerReceivable, registerWorkOrder }), [state,dispatch,registerReceivable,registerWorkOrder]);
   const message = status === "invalid"
     ? "Los datos locales originales no se pudieron leer. No se han sustituido; esta vista usa datos de demostración y sus cambios no se guardan."
     : status === "unavailable"

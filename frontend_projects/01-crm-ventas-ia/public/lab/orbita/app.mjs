@@ -1,3 +1,4 @@
+import { mountWorkPanel } from "./work-panel.mjs";
 import { calendar, validateHolidays } from "./calendar.mjs";
 import { schedule } from "./engine.mjs";
 import {
@@ -277,3 +278,6 @@ $("input[type=file]").onchange = run(async (e) => {
 });
 draw();
 edit(tasks[0]);
+
+// Independent work-order workflow; does not alter the generic plan.
+mountWorkPanel($("#app"));
