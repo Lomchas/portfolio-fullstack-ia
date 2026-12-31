@@ -20,7 +20,7 @@ export function readReceivables(value) {
   const ledger=envelope.records.map((r,i)=>{
     const prefix="CRM #"+(i+1)+": ";
     check(Object.keys(r).sort().join(",")===rowFields.join(","),prefix+"campos inválidos");
-    check(match(ID,r.id) && match(ID,r.quoteId),prefix+"ID inválido");
+    check(match(ID,r.id) && match(ID,r.quoteId) && r.quoteId.length<=74 && r.id==="crm:"+r.quoteId && r.ref==="COBRO:"+r.quoteId,prefix+"ID o referencia no corresponde a la cotización CRM");
     check(match(REF,r.ref) && NORMALIZE(r.ref),prefix+"referencia interna inválida");
     check(!refs.has(NORMALIZE(r.ref)),prefix+"referencia normalizada repetida o contradictoria");
     check(!quotes.has(r.quoteId),prefix+"cotización repetida");

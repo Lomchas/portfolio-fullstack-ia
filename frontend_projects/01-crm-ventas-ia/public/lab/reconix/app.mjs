@@ -38,6 +38,7 @@ import { reconcile } from "./engine.mjs";
 import { readBackendJSON, restoreReconix, reconixSnapshot } from "../backend-session.mjs";
 import { prepareReceivables, reviewReceivables, collectionReviewEnvelope, REVIEW_STATUS } from "./receivables.mjs";
 import { OPS_MAX_BYTES } from "../ops-envelope.mjs";
+import { summarizeCollections, collectionSummaryCSV, collectionStatuses } from "../caja/summary.mjs";
 shell(
   "Caja",
   "Compara banco y contabilidad. Los archivos se procesan en tu navegador. Guarda una sesión JSON antes de recargar para retomar el trabajo.",
@@ -58,7 +59,7 @@ $("#app").innerHTML =
 <dialog id="files"><h2>Preparar conciliación</h2><p>CSV con cabeceras, separado por coma, punto y coma o tabulador. Usa fecha AAAA-MM-DD y pesos enteros con signo. Hasta 1.000 filas por lado.</p><form>${sides.map((s, i) => "<label>" + labels[i] + '<input type="file" accept=".csv" required id="' + s + '"></label><div class="mapping" id="map' + s + '"></div>').join("")}<p id="issue" role="alert"></p><div class="bar"><button type="button" class="secondary" id="cancel">Cancelar</button><button>Comparar</button></div></form></dialog>
 <div class="metrics"></div><section class="panel"><div class="bar"><h2>Movimientos del banco</h2><div class="bar"><label>Margen de fecha <select id="days" style="width:auto">${Array.from({ length: 8 }, (_, i) => '<option value="' + i + '">± ' + i + " d</option>").join("")}</select></label><label><input type="checkbox" id="filter"> Solo pendientes</label></div></div><div class="track"><i></i></div><div class="scroll" id="rows"></div></section>
 <div class="grid"><section class="panel"><h2>Libro sin conciliar</h2><div id="open"></div></section><section class="panel"><h2>Control de revisión</h2><p>El saldo es banco menos libro. Un saldo de cero no descarta duplicados. Solo se permite asignar una vez cada asiento con la misma referencia normalizada e importe dentro del margen de fecha.</p><div id="trail"></div><div class="bar"><button id="out">Informe CSV</button><button id="audit" class="secondary">Registro JSON</button></div></section></div>
-<section id="crmReview" class="panel" hidden><div class="bar"><h2>Revisión de obligaciones CRM</h2><button id="exportReview">Exportar revisión JSON</button></div><p>Informe local de cruces, no comprobante de pago ni asiento contable. Los importes distintos no se concilian automáticamente.</p><div class="scroll" id="crmRows"></div></section><dialog id="crmPreview"><h2>Confirmar reemplazo del libro</h2><p id="crmSummary"></p><div class="scroll" id="crmPreviewRows"></div><p>Conservarás el extracto bancario; se descargará una copia de la sesión previa y las decisiones se reiniciarán.</p><div class="bar"><button id="crmCancel" class="secondary">Cancelar</button><button id="crmConfirm">Guardar copia y reemplazar libro</button></div></dialog><details><summary>Plantillas y contrato de API</summary><p>La API POST /api/v1/reconix admite bank, ledger, days y decisions. Para probarla usa únicamente datos ficticios.</p><div class="bar"><button id="bankCSV">Banco CSV</button><button id="ledgerCSV">Libro CSV</button><button id="example">Ejemplo JSON</button></div></details>
+<section id="crmReview" class="panel" hidden><div class="bar"><h2>Revisión de obligaciones CRM</h2><button id="exportReview">Exportar revisión JSON</button></div><p>Informe local de cruces, no comprobante de pago ni asiento contable. Los importes distintos no se concilian automáticamente.</p><div class="scroll" id="crmRows"></div><section class="panel"><div class="bar"><h3>Caja · Resumen de revisión comercial</h3><button id="exportCaja" class="secondary" disabled>Exportar resumen CSV</button></div><p>Importes COP de obligaciones sintéticas según revisión. Un cruce confirmado no equivale a efectivo recibido, pago certificado ni movimiento contable.</p><p id="cajaMessage" role="status"></p><div class="metrics" id="cajaMetrics"></div><div class="scroll" id="cajaRows"></div></section></section><dialog id="crmPreview"><h2>Confirmar reemplazo del libro</h2><p id="crmSummary"></p><div class="scroll" id="crmPreviewRows"></div><p>Conservarás el extracto bancario; se descargará una copia de la sesión previa y las decisiones se reiniciarán.</p><div class="bar"><button id="crmCancel" class="secondary">Cancelar</button><button id="crmConfirm">Guardar copia y reemplazar libro</button></div></dialog><details><summary>Plantillas y contrato de API</summary><p>La API POST /api/v1/reconix admite bank, ledger, days y decisions. Para probarla usa únicamente datos ficticios.</p><div class="bar"><button id="bankCSV">Banco CSV</button><button id="ledgerCSV">Libro CSV</button><button id="example">Ejemplo JSON</button></div></details>
 <dialog id="review"><h2>Resolver ambigüedad</h2><p id="target"></p><form id="verify"><label>Asiento contable<select id="choice" required></select></label><label>Motivo<input id="reason" minlength="4" maxlength="200" required placeholder="Ej. Soporte de caja 247"></label><p id="warning"></p><div class="bar"><button type="button" class="secondary" id="back">Cancelar</button><button>Confirmar cruce</button></div></form></dialog>`;
 const files = {};
 function sessionSnapshot() {
@@ -66,7 +67,7 @@ function sessionSnapshot() {
 }
 $("#saveSession").onclick = run(() =>
   download("reconix-sesion.json", JSON.stringify(sessionSnapshot(), null, 2)));
-let pendingCRM=null;
+let pendingCRM=null, cajaSnapshot=null;
 $("#importCRM").onchange=run(async(e)=>{
   try {
     const file=e.target.files[0];
@@ -88,6 +89,10 @@ $("#crmConfirm").onclick=run(()=>{
   batch=next.batch; result=next.result; decisions=[]; log=[]; crmEnvelope=next.envelope;
   source="Obligaciones CRM · Revisión local";
   $("#days").value=batch.days; $("#crmPreview").close(); show();
+});
+$("#exportCaja").onclick=run(()=>{
+  if(!cajaSnapshot) throw Error("No existe una revisión válida para exportar");
+  download("caja-resumen-cop.csv",collectionSummaryCSV(cajaSnapshot));
 });
 $("#exportReview").onclick=run(()=>{
   if(!crmEnvelope) throw Error("Importa primero las obligaciones CRM");
@@ -200,10 +205,37 @@ $("#days").onchange = () => {
     $("#days").value = batch.days;
 };
 $("#filter").onchange = show;
-function show() {
+function showCRMReview() {
+  cajaSnapshot=null;
   $("#crmReview").hidden=!crmEnvelope;
-  $("#crmRows").innerHTML=crmEnvelope ? table(["Obligación","Referencia","Valor COP","Estado"],
-    reviewReceivables(crmEnvelope,batch,decisions).records.map(r=>[r.id,r.ref,money(r.amount),REVIEW_STATUS[r.status]])):"";
+  $("#exportCaja").disabled=true;
+  $("#exportReview").disabled=true;
+  $("#crmRows").innerHTML="";
+  $("#cajaMetrics").innerHTML="";
+  $("#cajaRows").innerHTML="";
+  $("#cajaMessage").textContent="";
+  if(!crmEnvelope) return;
+  try {
+    const review=collectionReviewEnvelope(crmEnvelope,batch,decisions,{id:crypto.randomUUID(),createdAt:new Date().toISOString()});
+    $("#crmRows").innerHTML=table(["Obligación","Referencia","Valor COP","Estado"],review.records.map(r=>[r.id,r.ref,money(r.amount),REVIEW_STATUS[r.status]]));
+    $("#exportReview").disabled=false;
+    const summary=summarizeCollections(crmEnvelope,review);
+    const group=summary.groups.find(g=>g.currency==="COP");
+    if(!group){$("#cajaMessage").textContent="No hay obligaciones COP para resumir.";return;}
+    $("#cajaMetrics").innerHTML=card("Total comercial COP",money(group.commercialAmount))+
+      card("Cruces confirmados COP",money(group.confirmedReviewAmount))+
+      card("Sin cruce confirmado COP",money(group.pendingReviewAmount))+
+      card("Obligaciones revisadas",group.reviewedCount+" / "+group.count);
+    $("#cajaRows").innerHTML=table(["Estado de revisión","Obligaciones","Importe comercial COP"],collectionStatuses.map(status=>[
+      REVIEW_STATUS[status]??"Sin revisión",group.byStatus[status].count,money(group.byStatus[status].amount)]));
+    cajaSnapshot=summary;
+    $("#exportCaja").disabled=false;
+  } catch(err) {
+    $("#cajaMessage").textContent="No se puede generar Caja: "+err.message;
+  }
+}
+function show() {
+  showCRMReview();
   $("#source").textContent = source;
   $(".metrics").innerHTML =
     card("Cruces confirmados", result.matched + " / " + result.rows.length) +
