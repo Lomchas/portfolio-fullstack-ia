@@ -3,18 +3,20 @@ import * as engine from "./engine.mjs";
 import { $, card, esc, csv, run, table } from "../shared.mjs";
 import { parseSession } from "../session.mjs";
 import { validateOwners, carryAssignments, queueSummary } from "./handoff.mjs";
-let owners = new Map();
+import { previewCampo } from "./receive.mjs";
+let owners = new Map(), pendingOwners;
 mount(
   engine,
   (r, same, restored) => {
-    if (!same) owners = new Map(restored?.owners ?? []);
+    if (!same) owners = new Map(restored?.owners ?? (pendingOwners?.raw === $("textarea").value ? pendingOwners.owners : []));
+    pendingOwners = undefined;
     $(".metrics").innerHTML = r.metrics.map((m) => card(...m)).join("");
     const teams = [...new Set(r.rows.map((row) => row[1]))];
     $("#output").innerHTML =
       `<div class="bar"><h2>Entrega de turno</h2><span class="badge">${r.duplicates} duplicados omitidos</span></div>
  <div class="bar"><label>Equipo<select id="team"><option value="">Todos</option>${teams.map((t) => "<option>" + esc(t) + "</option>").join("")}</select></label>
  <label>Cola<select id="view"><option value="">Todos los abiertos</option><option>Vencido</option><option>Avisar</option><option>En plazo</option><option>Sin asignar</option></select></label>
- <button id="out">Descargar turno</button></div><div class="bar"><label>Recuperar responsables de turno anterior<input id="carry" type="file" accept=".json,application/json"></label><button id="summary-out">Resumen por equipo CSV</button></div><p id="carry-status" role="status"></p><div id="queue-summary"></div><div id="tickets"></div>
+ <button id="out">Descargar turno</button></div><div class="bar"><label>Recuperar responsables de turno anterior<input id="carry" type="file" accept=".json,application/json"></label><button id="summary-out">Resumen por equipo CSV</button></div><p id="carry-status" role="status"></p><div class="bar"><label>Paquete Campo JSON<input id="campo-package" type="file" accept=".json,application/json"></label><button id="apply-campo" disabled>Agregar casos revisados</button></div><div id="campo-preview" role="status"></div><div id="queue-summary"></div><div id="tickets"></div>
  <p>${esc(r.note)} Guarda la sesión JSON para retomar las asignaciones más adelante o antes de cambiar de archivo.</p>`;
     function summary() {
       const report = queueSummary(r.rows, owners);
@@ -73,6 +75,25 @@ mount(
         $("#carry-status").textContent = `${merged.carried} recuperados; ${merged.already} conservados; ${merged.changed} cambiaron equipo; ${merged.absent} ya no están abiertos.`;
         draw();
       } finally { if (revision === carryRevision) carryInput.value = ""; }
+    });
+    const input = $("#campo-package"), apply = $("#apply-campo");
+    let preview, seq=0;
+    input.onchange = run(async () => {
+      const revision=++seq, file=input.files[0]; preview=undefined;apply.disabled=true;
+      $("#campo-preview").textContent="";
+      if(!file)return;
+      if(file.size>500000)throw Error("Paquete demasiado grande.");
+      const text=await file.text();if(!input.isConnected||seq!==revision)return;
+      const raw=$("textarea").value,param=$("#param").valueAsNumber;
+      const policy=Object.fromEntries(["alta","media","baja"].map(k=>[k,$(`[name="${k}"]`).value]));
+      const result=previewCampo(raw,text,param,policy);preview={raw,result};
+      $("#campo-preview").innerHTML=`<p>${result.added} nuevos; ${result.duplicates} repetidos. Los nuevos quedarán abiertos y sin asignar.</p>`+table(["ID","Prioridad","Minutos"],result.incoming.map(n=>[n.id,n.prioridad,n.minutos]));
+      apply.disabled=!result.added;
+    });
+    apply.onclick=run(()=>{
+      if(!preview||preview.raw!==$("textarea").value)throw Error("El lote cambió; revisa nuevamente.");
+      const field=$("textarea");pendingOwners={raw:preview.result.raw,owners:[...owners]};
+      field.value=preview.result.raw;field.dispatchEvent(new Event("input"));$("#batch").requestSubmit();
     });
     $("#team").onchange = $("#view").onchange = draw;
     draw();
