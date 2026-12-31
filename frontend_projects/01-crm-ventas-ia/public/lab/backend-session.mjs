@@ -47,6 +47,7 @@ export function restoreRoute(input) {
   check(object(input), "Archivo de ruta inválido");
   const body={stops:input.stops,roundTrip:input.roundTrip === undefined ? true : input.roundTrip,
     ...(input.matrixKm !== undefined ? {matrixKm:input.matrixKm}:{}),
+    ...(input.constraints !== undefined ? {constraints:input.constraints}:{}),
     schedule:input.schedule===undefined ? {departure:"08:00",speedKmh:24,serviceMinutes:12}:input.schedule};
   const result=solveRoute(body);
   return {body,result};
