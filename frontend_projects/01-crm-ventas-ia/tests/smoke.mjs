@@ -72,3 +72,26 @@ test("published guide and its assets", async () => {
     assert.match(asset.headers.get("Content-Type") || "", path.endsWith(".css") ? /text\/css/ : /javascript/);
   }
 });
+
+// Documentation is served from checked-in static artifacts; no runtime API.
+test("published documentation index, every independent guide and styles", async()=>{
+  const base=new URL("/lab/documentacion/",origin);
+  const manifestResponse=await fetch(new URL("manifest.json",base));
+  assert.equal(manifestResponse.status,200);
+  const projects=await manifestResponse.json();
+  assert.equal(projects.length,11);
+  const indexResponse=await fetch(new URL("index.html",base));
+  assert.equal(indexResponse.status,200);
+  const index=await indexResponse.text();
+  assert.match(index,/proyecto a proyecto/);
+  for(const p of projects){
+    assert.ok(index.includes('href="./'+p.slug+'.html"'));
+    const page=await fetch(new URL(p.slug+".html",base));
+    assert.equal(page.status,200,p.slug);
+    assert.match(page.headers.get("Content-Type")||"",/text\/html/);
+    assert.ok((await page.text()).includes('name="source-sha256" content="'+p.sha256+'"'),p.slug);
+  }
+  const styles=await fetch(new URL("styles.css",base));
+  assert.equal(styles.status,200);
+  assert.match(styles.headers.get("Content-Type")||"",/text\/css/);
+});

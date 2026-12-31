@@ -65,6 +65,7 @@ export default function Sidebar() {
         </nav>
         <div className="mt-4 flex flex-wrap gap-4 border-t border-white/10 px-3 pt-4 text-xs text-sky-300">
           <a href="/lab/operaciones/index.html">Casos conectados ↗</a>
+          <a href="/lab/documentacion/index.html">Documentación ↗</a>
           <a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio ↗</a>
           <a href="https://portfolio-daniellosada.vercel.app/cv">Ver CV ↗</a>
         </div>

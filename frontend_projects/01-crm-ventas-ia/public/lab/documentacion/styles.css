@@ -1,0 +1,30 @@
+/* Documentation shares the V6 visual vocabulary, but has a narrower reading column. */
+.docs-hero{padding:clamp(1.5rem,5vw,3.8rem) 0 1.5rem;border-bottom:1px solid var(--border)}
+.docs-hero p{max-width:72ch}.docs-hero h1{max-width:24ch;overflow-wrap:anywhere}
+.doc-nav{margin-top:1.3rem}.doc-nav a{flex:0 1 auto}
+.doc-group{margin:2.5rem 0;scroll-margin-top:1rem}
+.doc-grid{margin:1rem 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem}
+.doc-card{display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:.6rem;border-radius:16px;background:var(--panel);border:1px solid var(--border);padding:1rem}
+.doc-card h3,.doc-card p{margin:0}.doc-card p{color:var(--muted)}.doc-card h3{font-size:1.4rem}
+.pill{font-size:.75rem;font-weight:700;color:#a8f5df;background:#163748;padding:.35rem .55rem;border-radius:.4rem}
+.card-actions{display:flex;flex-direction:column;align-items:flex-start;gap:.65rem;margin-top:auto;padding-top:.4rem;width:100%}
+.card-actions .primary{width:100%;text-align:center}.card-demo{display:inline-flex;align-items:center;min-height:44px;font-size:.88rem}
+.breadcrumb{margin:1.5rem 0 0;color:var(--muted);font-size:.9rem;overflow-wrap:anywhere}
+.breadcrumb span[aria-current]{font-weight:700;color:var(--ink)}
+.project-hero{padding-top:1.25rem}.project-hero h1{max-width:30ch}
+.doc-layout{display:grid;grid-template-columns: minmax(0,235px) minmax(0,1fr);gap:clamp(1rem,4vw,2.5rem);padding:2rem 0}
+.doc-toc{align-self:start;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:1rem;position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:auto}
+.doc-toc h2{font-size:1.15rem;line-height:1.25}.doc-toc ol{list-style:none;margin:0;padding:0}.doc-toc li{margin:.35rem 0}.doc-toc a{font-size:.88rem;display:flex;align-items:center;min-height:32px;overflow-wrap:anywhere}.doc-toc .toc-level-3{padding-left:.85rem;border-left:1px solid var(--border)}
+.doc-article{min-width:0;max-width:88ch;overflow-wrap:anywhere;line-height:1.7;font-size:1rem;color:#e2eaf3}
+.doc-article h2,.doc-article h3,.doc-article h4,.doc-article h5,.doc-article h6{margin:2rem 0 .9rem;color:var(--ink);scroll-margin-top:1rem;line-height:1.25}
+.doc-article h2:first-child{margin-top:0}.doc-article h2{padding-bottom:.6rem;border-bottom:1px solid var(--border)}
+.doc-article ul,.doc-article ol{padding-left:1.6rem;margin:0 0 1rem}.doc-article li{padding:.15rem 0}
+.doc-article code{font-size:.88em;color:#a8f5df;background:#142139;border-radius:.25rem;padding:.15rem .25rem;overflow-wrap:anywhere}
+.doc-article pre{overflow:auto;max-width:100%;background:#101e31;border:1px solid var(--border);padding:1rem;border-radius:12px;line-height:1.5;margin:1rem 0}
+.doc-article pre code{font-size:.83rem;white-space:pre;overflow-wrap:normal;padding:0;background:none;color:#d6e6f6}
+.doc-article blockquote{margin:1rem 0;border-left:4px solid #7de2ce;padding:.7rem 1rem;background:#17283a;border-radius:0 8px 8px 0}
+.doc-article table{display:block;border-collapse:collapse;width:100%;overflow-x:auto;margin:1rem 0;font-size:.9rem}.doc-article table th,.doc-article table td{border:1px solid var(--border);padding:.65rem;min-width:6rem;vertical-align:top}.doc-article table th{background:#17283a;color:var(--ink);text-align:left}
+.doc-article hr{border:0;border-top:1px solid var(--border);margin:1.7rem 0}
+@media(max-width:800px){.doc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.doc-layout{grid-template-columns:1fr;padding:1.25rem 0}.doc-toc{position:static;max-height:none}.doc-toc a{min-height:44px}}
+@media(max-width:500px){.doc-grid{grid-template-columns:1fr}.doc-card{padding:.9rem}.project-hero .actions>*{width:100%;justify-content:center}.doc-article{font-size:.96rem}.doc-nav a{min-height:44px}.docs-hero h1{max-width:none}.doc-toc{padding:.8rem}}
+@media print{body{background:white;color:#101010}.top,footer,.doc-toc,.breadcrumb,.project-hero .actions,.doc-layout+section{display:none}.doc-layout{display:block}.doc-article,.doc-article h2,.doc-article h3,.doc-article h4,.doc-article code,.doc-article pre code{color:#101010}.doc-article pre,.doc-article code,.doc-article blockquote{background:#f1f1f1}.docs-hero{padding-top:0}.doc-article pre{white-space:pre-wrap}.doc-article pre code{white-space:pre-wrap}}

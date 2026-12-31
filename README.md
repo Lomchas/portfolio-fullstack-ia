@@ -22,6 +22,22 @@ Suite de nueve herramientas orientadas a problemas concretos de pymes comerciale
 
 [Guion reproducible de las nueve herramientas y piloto empresarial](docs/CASOS.md).
 
+## Documentación independiente de proyectos
+
+[Centro de documentación público](https://portfolio-fullstack-ia.vercel.app/lab/documentacion/index.html) · [Fuentes Markdown](docs/proyectos/).
+
+Cada guía describe el problema, uso reproducible con datos ficticios, arquitectura, límites, pruebas y evolución. Hay nueve aplicaciones, una guía adicional de Caja (vista de Reconix) y una del piloto empresarial exclusivamente local.
+
+Las páginas HTML están versionadas junto con sus fuentes. Para regenerarlas después de editar una fuente, necesitas Python 3.12 y Pandoc 3.x (herramienta libre, sin credenciales ni API); desde la raíz ejecuta:
+
+```sh
+python3 frontend_projects/01-crm-ventas-ia/scripts/build-documentation.py
+node --test frontend_projects/01-crm-ventas-ia/tests/documentation.test.mjs
+```
+
+La publicación sirve HTML estático y no requiere instalar Pandoc en Vercel. La prueba comprueba integridad SHA-256 de cada fuente, enlaces internos y cobertura del índice. No edites directamente los HTML generados: actualiza el Markdown y vuelve a generar, revisa y versiona ambos.
+
+
 ## Tres recorridos conectados
 
 Los nueve módulos son herramientas independientes; se conectan mediante archivos JSON versionados transferidos voluntariamente, con IDs estables, validación y revisión humana. No hay sincronización automática ni sistema ERP integrado.
