@@ -32,3 +32,30 @@ test("stale preview rejects quote modifications or owner changes; malformed stor
  assert.equal(validReceivables({...next,receivables:[next.receivables[0],next.receivables[0]]}),false);
  const other=state(),preview=previewReceivable(other,q.id,date);other.users.push({id:"v"});other.leads[0].ownerId="v";assert.throws(()=>addReceivable(other,preview));
 });
+
+test("Reconix amount and reference limits are enforced at creation and export without truncation",()=>{
+ const s=state();s.quotes[0]={...q,id:"x".repeat(74),items:[{id:"i",description:"X",qty:1,price:100000000000}],tax:0};
+ const bound=previewReceivable(s,s.quotes[0].id,date);assert.equal(bound.amount,100000000000);assert.equal(bound.ref.length,80);
+ assert.equal(receivablesEnvelope([bound],"batch","2027-01-01T00:00:00Z").records[0].ref,bound.ref);
+ s.quotes[0].items[0].price++;assert.throws(()=>previewReceivable(s,s.quotes[0].id,date),/100.000.000.000/);
+ assert.throws(()=>receivablesEnvelope([{...bound,amount:100000000001}],"batch","2027-01-01"),/100.000.000.000/);
+ s.quotes[0].id="x".repeat(75);assert.throws(()=>previewReceivable(s,s.quotes[0].id,date),/74/);
+ assert.throws(()=>receivablesEnvelope([{...bound,quoteId:"x".repeat(75),id:"crm:"+"x".repeat(75),ref:"COBRO:"+"x".repeat(75)}],"batch","2027-01-01"),/74/);
+});
+test("normalized duplicate references and over-limit batch stop creation and export",()=>{
+ const s=state();s.quotes=[{...q,id:"q-a"},{...q,id:"q.a"}];const p=previewReceivable(s,"q-a",date),other=previewReceivable(s,"q.a",date);
+ s.receivables=[p];assert.throws(()=>previewReceivable(s,"q.a",date),/duplicada/);
+ const pair=[p,other],before=structuredClone(pair);
+ assert.throws(()=>receivablesEnvelope(pair,"batch","2027-01-01"),/duplicada/);assert.deepEqual(pair,before);
+ s.receivables=Array.from({length:1000},(_,i)=>({...p,quoteId:"old"+i,id:"crm:old"+i,ref:"COBRO:old"+i}));
+ assert.throws(()=>previewReceivable(s,"q.a",date),/1000/);
+ assert.equal(receivablesEnvelope(s.receivables,"batch","2027-01-01").records.length,1000);
+ assert.throws(()=>receivablesEnvelope([...s.receivables,p],"batch","2027-01-01"),/1000/);
+});
+test("existing legacy out-of-limit record remains a valid backup but cannot be exported",()=>{
+ const s=state();s.quotes[0]={...q,id:"z".repeat(75),items:[{id:"i",description:"Old",qty:1,price:100000000001}],tax:0};
+ const quote=s.quotes[0],r={id:"crm:"+quote.id,quoteId:quote.id,leadId:quote.leadId,ownerId:"u",date,ref:"COBRO:"+quote.id,amount:100000000001,currency:"COP",status:"pending",
+ fingerprint:JSON.stringify([quote.id,quote.leadId,quote.currency,quote.status,quote.discount,quote.tax,quote.items.map(i=>[i.id,i.description,i.qty,i.price]),"u"])};
+ s.receivables=[r];const before=structuredClone(s);assert.equal(validReceivables(s),true);
+ assert.throws(()=>receivablesEnvelope(s.receivables,"batch","2027-01-01"));assert.deepEqual(s,before);
+});
