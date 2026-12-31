@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="color-scheme" content="dark"><meta name="description" content="Tres recorridos técnicos reproducibles con nueve herramientas y datos ficticios.">
+ <title>Casos conectados · Portafolio Daniel Losada</title>
+ <link rel="stylesheet" href="./styles.css"><script type="module" src="./app.mjs"></script>
+</head>
+<body>
+ <a href="#contenido" class="skip">Saltar al contenido</a>
+ <header class="top"><a class="brand" href="/"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Suite de demostración</small></span></a><nav aria-label="Navegación principal"><a href="/">CRM</a><a href="#herramientas">Herramientas</a><a href="#piloto">Piloto local</a></nav></header>
+ <main id="contenido">
+  <section class="hero" aria-labelledby="title">
+   <div><p class="eyebrow"><span class="dot" aria-hidden="true"></span> GUÍA · ESCENARIOS FICTICIOS</p><h1 id="title">Nueve herramientas.<br><span>Tres procesos reales de negocio, simulados.</span></h1><p>Explora cómo se intercambian archivos, se revisan decisiones y se conservan resultados entre las herramientas. Los valores son objetivos de pruebas reproducibles, no indicadores de clientes ni de sistemas en vivo.</p><div class="actions"><a class="primary" href="#recorridos">Empezar el recorrido <span aria-hidden="true">↓</span></a><a class="secondary" href="#evidencia">Ver cómo reproducir</a></div></div>
+   <aside class="hero-note"><p class="eyebrow">TOTAL DE CASOS</p><strong>3</strong><p>Recorridos comprobables, con 9 aplicaciones independientes y puntos de aprobación humana.</p><p class="small">Sin servicios de pago. No uses datos personales ni comerciales reales.</p></aside>
+  </section>
+  <section id="recorridos" aria-labelledby="journey-heading">
+   <div class="section-head"><div><p class="eyebrow">01 · OPERACIÓN A OPERACIÓN</p><h2 id="journey-heading">Escoge un recorrido</h2><p class="small">Marca los pasos conforme los realices. El progreso es manual y sólo permanece mientras esta página esté abierta.</p></div><button type="button" id="reset" class="secondary">Restablecer marcas</button></div>
+   <nav id="journey-nav" aria-label="Ir a un caso" class="journey-nav"></nav>
+   <div id="journeys"></div>
+   <p id="progress-status" role="status" aria-live="polite" class="visually-hidden"></p>
+   <noscript><p>Activa JavaScript para cargar la guía interactiva. Puedes abrir la <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/CASOS.md">guía de casos</a> en GitHub sin JavaScript en esta página.</p></noscript>
+  </section>
+  <section id="herramientas" aria-labelledby="modules-title" class="modules-section"><p class="eyebrow">02 · EXPLORAR POR SEPARADO</p><h2 id="modules-title">Las nueve aplicaciones</h2><p class="small">Abre cualquiera en la misma suite. Cada herramienta mantiene su propio estado y sus propias validaciones.</p><ul id="modules" class="modules"></ul></section>
+  <section id="evidencia" aria-labelledby="evidence-title" class="info"><p class="eyebrow">03 · COMPROBACIÓN</p><h2 id="evidence-title">Reproduce los resultados</h2><p>Los guiones enlazan a las pruebas de integración del repositorio. Desde la raíz del repositorio, con Node.js 24, ejecuta el comando del caso. Los valores de prueba no se calculan a partir de tu sesión actual.</p><ul id="evidence-links"></ul><p><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/VALIDACION_LOCAL.md">Validación local y límites</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/CASOS.md">Guía técnica de casos</a></p></section>
+  <section id="piloto" class="info pilot" aria-labelledby="pilot-title"><div><p class="eyebrow">04 · EJECUCIÓN SEPARADA</p><h2 id="pilot-title">Piloto empresarial local</h2><p>El prototipo centralizado Campo ↔ Guardia usa una base local y roles de prueba para controlar incidencias por empresa y sede. No recibe datos automáticamente de las nueve demos. Manténlo fuera de Internet, usa una base desechable y datos inventados.</p><p>Inicia con las instrucciones documentadas, confirma resultados por rol y verifica la auditoría. No es un SaaS desplegado, ni una implementación de autenticación de producción.</p></div><a class="primary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/enterprise_platform/README.md">Instrucciones del piloto local ↗</a></section>
+ </main>
+ <footer><span>Daniel Losada · Demostraciones técnicas independientes</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></footer>
+</body>
+</html>
