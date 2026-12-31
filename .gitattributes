@@ -1,0 +1,4 @@
+# The documentation manifest hashes committed Markdown bytes, including line endings.
+docs/proyectos/*.md text eol=lf
+frontend_projects/01-crm-ventas-ia/public/lab/documentacion/*.html text eol=lf
+frontend_projects/01-crm-ventas-ia/public/lab/documentacion/manifest.json text eol=lf
