@@ -11,7 +11,9 @@ export type Entry = {
   gain: number;
   expectedRevision?: number;
 };
-export type Snapshot = Network & { revision: number; history: Entry[] };
+export type Adjustment = {id:string;closureId:string;siteId:string;sku:string;product:string;expected:number;counted:number;delta:number};
+export type AdjustmentEntry = Adjustment & {revision:number;time:string;envelopeId:string};
+export type Snapshot = Network & { revision: number; history: Entry[]; adjustments?: AdjustmentEntry[] };
 
 export function balance(net: Network, demand: number, factors = [0, 0, 0]) {
   return net.items.map((p) =>

@@ -1,5 +1,5 @@
 const prefix = "dl-" + self.registration.scope + "-";
-const cacheKey = prefix + "4";
+const cacheKey = prefix + "5";
 const urls = [
   "index.html",
   "app.mjs",
@@ -8,6 +8,8 @@ const urls = [
   "icon-512.png",
   "../offline.mjs",
   "../mobile-backup.mjs",
+  "../mobile-handoff.mjs",
+  "../ops-envelope.mjs",
   "../shared.mjs",
   "../common.css",
   "../csv.mjs",

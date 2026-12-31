@@ -1,3 +1,4 @@
+import { conteoAdjustments } from "../mobile-handoff.mjs";
 import { backupControls } from "../mobile-backup.mjs";
 import { readFile } from "../csv.mjs";
 import { offline, database, LocalConflictError } from "../offline.mjs";
@@ -163,10 +164,16 @@ async function render() {
         esc(c.owner || "") +
         " · " +
         new Date(c.time).toLocaleString("es-CO") +
-        "</button></p>",
+        "</button>" + (c.rows.some(r=>r[4]!==0) ? ' <button class="secondary" data-adjustments="' + esc(c.id) + '">Propuesta JSON v1 para Norte</button>' : "") + "</p>",
     )
     .join("");
-  $("#history").onclick = (e) => {
+  $("#history").onclick = run(exclusive(async (e) => {
+    if (e.target.dataset.adjustments != null) {
+      const envelope=conteoAdjustments(await db.all(),e.target.dataset.adjustments);
+      download("conteo-ajustes-"+envelope.id+".json",JSON.stringify(envelope,null,2));
+      message("Propuesta de "+envelope.records.length+" diferencias exportada. Norte debe revisar sede, producto, esperado y total; no se ha ajustado stock.");
+      return;
+    }
     if (e.target.dataset.index != null) {
       const c = history[e.target.dataset.index];
       csv("corte", [
@@ -180,7 +187,7 @@ async function render() {
         ]),
       ]);
     }
-  };
+  }));
 }
 async function save(kind, item) {
   await db.add({
