@@ -55,7 +55,7 @@ test("equal distance/finish uses stable ID tie; nine exact limit, ten constraine
  assert.throws(()=>solveRoute(plan(ten,m)),/máximo 9/);
  assert.ok(solveRoute({stops:[base,...ten],matrixKm:m}).optimalKm===0);
 });
-const dispatch=(id,extra={})=>({id:"dispatch:"+id,workOrderId:"work:"+id,stopId:"stop:"+id,stopName:"Demo "+id,lat:6.2,lon:-75.5,date,windowStart:"08:00",windowEnd:"10:00",serviceMinutes:20,units:3,...extra});
+const dispatch=(id,extra={})=>({id:"dispatch:"+id,workOrderId:"work:"+id,stopId:"stop:"+id,stopName:"Demo parada "+id,lat:6.2,lon:-75.5,date,windowStart:"08:00",windowEnd:"10:00",serviceMinutes:20,units:3,...extra});
 const env=records=>createEnvelope({kind:"dispatch-ready",source:"orbita",id:"dispatch-set",createdAt:"2026-12-31T00:00:00Z",records});
 test("dispatch validation and preview do not mutate base; exact duplicate dedup; malformed rejection",()=>{
  const copy=structuredClone(base);
@@ -63,8 +63,14 @@ test("dispatch validation and preview do not mutate base; exact duplicate dedup;
  assert.deepEqual(base,copy);assert.equal(result.stops.length,3);assert.equal(result.requiredUnits,6);assert.equal(result.date,date);
  for(const bad of [{...dispatch("q1"),workOrderId:"work:other"},{...dispatch("q1"),stopId:"stop:other"},{...dispatch("q1"),units:0},{...dispatch("q1"),stopName:"Real street"},{...dispatch("q1"),lat:99},{...dispatch("q1"),windowEnd:"08:01"}])assert.throws(()=>prepareDispatch(env([bad]),base));
  assert.throws(()=>prepareDispatch(env([dispatch("q1"),dispatch("q2",{date:"2027-01-01"})]),base));
- assert.throws(()=>prepareDispatch(env([dispatch("q1"),dispatch("q2",{stopName:"Demo q1"})]),base));
+ assert.throws(()=>prepareDispatch(env([dispatch("q1"),dispatch("q2",{stopName:"DEMO PARADA Q1"})]),base));
  assert.deepEqual(base,copy);
+ const lower=prepareDispatch(env([dispatch("q1",{stopName:"demo parada code"})]),base);
+ assert.equal(lower.stops[1].name,"demo parada code");
+ assert.throws(()=>prepareDispatch(env([dispatch("q1",{stopName:"demo parada code"}),dispatch("q2",{stopName:"DEMO PARADA CODE"})]),base),/repetida/);
+ assert.throws(()=>prepareDispatch(env([dispatch("q1",{date:"1999-12-31"})]),base),/Fecha/);
+ assert.throws(()=>prepareDispatch(env([dispatch("q1",{date:"2100-01-01"})]),base),/Fecha/);
+ assert.throws(()=>prepareDispatch(env([dispatch("q1",{stopName:"Demo other"})]),base),/etiqueta/);
 });
 test("HTTP adapter returns explicit infeasible result, rejects malformed constraints",async()=>{
  const body=plan([stop("A")],[[0,1],[1,0]],{constraints:{date,vehicleCapacity:1}});
