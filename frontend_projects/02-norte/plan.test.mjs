@@ -83,3 +83,16 @@ test("transaction rejects modified plans, stale revisions and duplicate IDs", ()
   assert.throws(() => apply(snapshot, {...entry, moves: [{...entry.moves[0], units: -1}, ...entry.moves.slice(1)]}), /coincide/);
   assert.throws(() => plan(snapshot, 100, -1));
 });
+
+import { readBackup } from "./src/backup.ts";
+test("respaldo completo conserva historial y rechaza datos malformados",()=>{
+ const snapshot={...structuredClone(seed),history:[],revision:0};
+ const p=plan(snapshot,100,65);
+ const next=apply(snapshot,{...p,id:"test",factors:[0,0,0],time:"2027-01-01T00:00:00Z",demand:100,limit:65});
+ const backup={next,custom:true};
+ assert.deepEqual(readBackup(JSON.stringify(backup)),backup);
+ assert.throws(()=>readBackup("{"));
+ assert.throws(()=>readBackup(JSON.stringify({...backup,next:{...next,revision:5}})));
+ const altered=structuredClone(backup);altered.next.history[0].moves[0].units=99999999;
+ assert.throws(()=>readBackup(JSON.stringify(altered)));
+});
