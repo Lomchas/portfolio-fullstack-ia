@@ -6,7 +6,10 @@ export function formatMoney(value: number, currency = "USD"): string {
 export function formatDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" });
+  // Fecha sin hora (o fecha guardada por el editor antiguo a medianoche UTC):
+  // conservar el día comercial, incluso en Colombia (UTC-5).
+  const calendarDate = /^\d{4}-\d{2}-\d{2}(?:T00:00:00(?:\.000)?Z)?$/.test(iso);
+  return d.toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric", ...(calendarDate ? { timeZone: "UTC" } : {}) });
 }
 
 export function isOverdue(iso: string): boolean {

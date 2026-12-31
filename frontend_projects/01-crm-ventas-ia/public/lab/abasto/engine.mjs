@@ -16,9 +16,10 @@ export function processBatch(raw, reserve = 2) {
   if (!Number.isInteger(reserve) || reserve < 0 || reserve > 14)
     throw Error("Reserva fuera de rango");
   const columns = sample.split("\n")[0].split(";");
-  if (raw.split(/\r?\n/, 1)[0].trim().endsWith(";precio"))
+  if (raw.replace(/^\uFEFF/, "").trim().split(/\r?\n/, 1)[0].trim().endsWith(";precio"))
     columns.push("precio");
   const prices = new Map();
+  const dailyRates = new Map();
   const { records, duplicates } = read(raw, columns);
   const packs = new Map();
   const orders = new Map();
@@ -42,8 +43,10 @@ export function processBatch(raw, reserve = 2) {
           t.sku +
             ": se requieren 7 ventas, empaque positivo y plazo de hasta 365 días.",
         );
-      const weighted = sales.reduce((s, n, i) => s + (i + 1) * n, 0) / 28;
-      const target = Math.ceil(weighted * (days + reserve));
+      const numerator = sales.reduce((s, n, i) => s + (i + 1) * n, 0);
+      const weighted = numerator / 28;
+      dailyRates.set(t.sku, weighted);
+      const target = Math.ceil((numerator * (days + reserve)) / 28);
       const order =
         Math.ceil(Math.max(0, target - available - incoming) / pack) * pack;
       if (order)
@@ -69,6 +72,7 @@ export function processBatch(raw, reserve = 2) {
     ],
     packs: Object.fromEntries(packs),
     prices: Object.fromEntries(prices),
+    dailyRates: Object.fromEntries(dailyRates),
     rows: detail,
     duplicates,
     metrics: [

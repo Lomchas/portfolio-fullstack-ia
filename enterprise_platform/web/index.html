@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Campo · Guardia | Operaciones</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir al contenido</a>
+  <header class="brand"><div class="brand-mark" aria-hidden="true">CG</div><div><strong>Campo <span>↔</span> Guardia</strong><small>Control de operaciones</small></div><span class="pill pilot">Piloto local</span></header>
+  <main id="main">
+    <section class="login card" id="login-panel">
+      <p class="eyebrow">ACCESO · ENTORNO DE DESARROLLO</p><h1>Control de hallazgos, de principio a fin.</h1>
+      <p>Conecta con una sesión local de prueba. El token se conserva únicamente en memoria hasta que cierres la sesión o recargues la página.</p>
+      <form id="login-form"><label for="token">Token de acceso de la semilla local</label><input type="password" id="token" required autocomplete="off" spellcheck="false" minlength="1"><button>Entrar al panel</button></form>
+      <p class="help">No ingreses credenciales corporativas ni información real. Solicita el token de prueba mostrado por el servicio local.</p>
+    </section>
+    <section id="workspace" hidden>
+      <div class="topline"><div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>Seguimiento de hallazgos</h1><p id="identity"></p></div><div class="actions"><button id="refresh" class="secondary" type="button">Actualizar</button><button id="logout" class="secondary" type="button">Cerrar sesión</button></div></div>
+      <p class="help">Totales del ámbito autorizado y filtros actuales, no sólo de la página.</p><dl class="metrics" aria-label="Totales del ámbito autorizado y filtros actuales"><div class="card"><dt>Abiertos</dt><dd id="open-count">0</dd></div><div class="card"><dt>Asignados</dt><dd id="assigned-count">0</dd></div><div class="card"><dt>Por verificar</dt><dd id="corrected-count">0</dd></div><div class="card"><dt>Verificados</dt><dd id="closed-count">0</dd></div><div class="card accent"><dt>Críticos activos</dt><dd id="critical-count">0</dd></div></dl>
+      <div class="layout">
+        <section class="card" id="create-panel" hidden>
+          <p class="eyebrow">CAMPO · REGISTRO</p><h2>Nuevo hallazgo</h2><p class="help">Registra la clasificación; no incluye fotos ni nombres.</p>
+          <form id="create-form">
+            <label for="site">ID de sede</label><input id="site" autocomplete="off" maxlength="128" placeholder="ID de la sede autorizada" list="site-options" required>
+            <label for="category">Categoría</label><select id="category"><option value="quality">Calidad</option><option value="safety">Seguridad</option><option value="logistics">Logística</option><option value="other">Otro</option></select>
+            <label for="priority">Prioridad</label><select id="priority"><option value="low">Baja</option><option value="medium" selected>Media</option><option value="high">Alta</option><option value="critical">Crítica</option></select>
+            <label for="detected">Fecha y hora de detección</label><input type="datetime-local" id="detected" required><p class="help">Hora de tu dispositivo. Se envía en UTC.</p>
+            <button>Registrar hallazgo</button>
+          </form>
+        </section>
+        <section class="card queue"><div class="queue-head"><div><p class="eyebrow">GUARDIA · BANDEJA</p><h2>Incidencias de tu empresa</h2><p class="help" id="queue-meta"></p></div><div><label for="filter">Estado</label><select id="filter"><option value="all">Todos</option><option value="active">Activos</option><option value="open">Abiertos</option><option value="assigned">Asignados</option><option value="corrected">Corregidos · por verificar</option><option value="closed">Verificados</option></select></div></div>
+          <div class="queue-filters">
+            <label for="filter-site">Sede</label><input id="filter-site" list="site-options" maxlength="128" autocomplete="off" placeholder="Todas">
+            <label for="filter-priority">Prioridad</label><select id="filter-priority"><option value="">Todas</option><option value="critical">Crítica</option><option value="high">Alta</option><option value="medium">Media</option><option value="low">Baja</option></select>
+            <label for="filter-category">Categoría</label><select id="filter-category"><option value="">Todas</option><option value="quality">Calidad</option><option value="safety">Seguridad</option><option value="logistics">Logística</option><option value="other">Otro</option></select>
+          </div>
+          <p id="queue-stale" role="status" class="help">Listado sin actualizar; acciones deshabilitadas.</p>
+          <div class="actions" aria-label="Paginación"><button id="first-page" type="button" class="secondary" disabled>Primera página</button><button id="next-page" type="button" class="secondary" disabled>Página siguiente</button></div>
+          <datalist id="site-options"></datalist><datalist id="member-options"></datalist><div id="incidents" class="incidents"></div>
+        </section>
+      </div>
+      <section id="audit-panel" class="card audit-panel" aria-labelledby="audit-title" hidden><div class="bar"><h2 id="audit-title" tabindex="-1">Historial de auditoría</h2><button id="audit-close" type="button" class="secondary">Cerrar historial</button></div><p class="help">Eventos registrados por el servidor. Consulta de solo lectura.</p><ol id="audit-events"></ol></section>
+      <section id="pending" class="card pending" hidden><h2>Operación sin confirmación</h2><p id="pending-detail"></p><p class="help">La respuesta se perdió o el servicio no pudo confirmar. El reintento conserva el mismo ID y los datos enviados. Recargar la página elimina esta sesión; primero intenta recuperar la operación.</p><div class="actions"><button id="retry" type="button">Reintentar exactamente</button><button id="cancel-pending" class="secondary" type="button">Descartar y revisar listado</button></div></section>
+    </section>
+    <section id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></section>
+    <section id="error-notice" class="notice error" role="alert" aria-atomic="true"></section>
+  </main>
+  <footer>Datos sintéticos · Sin conexión a sistemas externos · Campo→Guardia, versión local</footer>
+</body>
+</html>

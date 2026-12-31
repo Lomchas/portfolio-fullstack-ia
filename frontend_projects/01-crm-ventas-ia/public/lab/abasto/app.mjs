@@ -2,24 +2,29 @@ import { mount } from "../pipeline.mjs";
 import * as engine from "./engine.mjs";
 import { quote } from "./budget.mjs";
 import { $, card, esc, num, csv } from "../shared.mjs";
+import { readEntries } from "../session.mjs";
 let prices = new Map(),
-  qty = new Map();
+  qty = new Map(), budget = 1200000;
 const example = [12400, 7500, 8100, 3400, 18500];
 mount(
   engine,
-  (r, same) => {
+  (r, same, restored) => {
     if (!same) {
       prices = new Map(Object.entries(r.prices));
       if ($("textarea").value === engine.sample)
         r.rows.forEach((a, i) => prices.set(a[1], example[i]));
     }
-    qty = new Map();
+    if (!same) {
+      qty = new Map(restored?.qty ?? []);
+      budget = restored?.budget ?? 1200000;
+    }
+    if (restored) prices = new Map(restored.prices);
     $("#output").innerHTML =
       `<div class="bar"><h2>Plan de compra</h2><span class="badge">${r.duplicates} duplicados omitidos</span></div>
- <div class="bar"><label>Presupuesto disponible · COP<input id="budget" type="number" min="0" value="1200000"></label><button id="fit">Priorizar por cobertura</button></div>
- <p>Se sugieren empaques completos. Priorizar asigna el presupuesto primero al producto con menos días de inventario, hasta su objetivo. Puedes ajustar cada cantidad. Procesar de nuevo restablece los paquetes.</p>
+ <div class="bar"><label>Presupuesto disponible · COP<input id="budget" type="number" min="0" value="${budget ?? ""}"></label><button id="fit">Priorizar por cobertura</button></div>
+ <p>Se sugieren empaques completos. Priorizar asigna el presupuesto primero al producto con menos días de inventario, hasta su objetivo. Puedes ajustar cada cantidad. Procesar el mismo lote conserva cambios manuales; guarda la sesión JSON para retomar otro día.</p>
  <div class="scroll"><table class="buy"><thead><tr>${["Proveedor / SKU", "Venta diaria", "Saldo + tránsito", "Objetivo", "Sugerido", "COP / unidad", "Paquetes", "Subtotal"].map((t) => "<th>" + t + "</th>").join("")}</tr></thead><tbody>
- ${r.rows.map(([v, k, daily, target, stock, rec], i) => `<tr><td><b>${esc(k)}</b><br>${esc(v)}</td><td>${daily}</td><td>${stock}</td><td>${target}</td><td>${rec} ud.</td><td><input aria-label="Precio de ${esc(k)}" type="number" min="1" placeholder="Precio" value="${prices.get(k) ?? ""}" data-price="${i}"></td><td><input aria-label="Paquetes de ${esc(k)}" type="number" min="0" value="${rec / r.packs[k]}" data-pack="${i}"> × ${r.packs[k]}</td><td id="cost${i}"></td></tr>`).join("")}
+ ${r.rows.map(([v, k, daily, target, stock, rec], i) => `<tr><td><b>${esc(k)}</b><br>${esc(v)}</td><td>${daily}</td><td>${stock}</td><td>${target}</td><td>${rec} ud.</td><td><input aria-label="Precio de ${esc(k)}" type="number" min="1" placeholder="Precio" value="${prices.get(k) ?? ""}" data-price="${i}"></td><td><input aria-label="Paquetes de ${esc(k)}" type="number" min="0" value="${qty.get(k) ?? rec / r.packs[k]}" data-pack="${i}"> × ${r.packs[k]}</td><td id="cost${i}"></td></tr>`).join("")}
  </tbody></table></div><p id="warning" role="status"></p><div id="orders"></div><p>${esc(r.note)} Revisa los precios unitarios en COP. El presupuesto cubre solo mercancía.</p>`;
     const indices = new Map(r.rows.map((a, i) => [a[1], i]));
     function update(optimize = false) {
@@ -100,6 +105,7 @@ mount(
     }
     $("#output").oninput = (e) => {
       const { price, pack } = e.target.dataset;
+      if (e.target.id === "budget") budget = e.target.valueAsNumber;
       if (price !== undefined)
         prices.set(r.rows[price][1], e.target.valueAsNumber);
       if (pack !== undefined) qty.set(r.rows[pack][1], e.target.valueAsNumber);
@@ -110,4 +116,22 @@ mount(
   },
   "",
   "Ventas de siete días separadas por comas, de la más antigua a la reciente. Añade al final la columna opcional precio en pesos enteros por unidad o ingrésalos en la tabla.",
+  {
+    capture: () => {
+      if (!Number.isSafeInteger(budget) || budget < 0) throw Error("Confirma el presupuesto antes de guardar.");
+      if ([...prices.values()].some(v => !Number.isSafeInteger(v) || v <= 0) ||
+          [...qty.values()].some(v => !Number.isSafeInteger(v) || v < 0))
+        throw Error("Corrige los precios y paquetes antes de guardar.");
+      return { prices: [...prices], qty: [...qty], budget };
+    },
+    validate: (s, r) => {
+      const ids = new Set(r.rows.map(row => row[1]));
+      if (!Number.isSafeInteger(s?.budget) || s.budget < 0) throw Error("Presupuesto de sesión inválido.");
+      return {
+        prices: readEntries(s.prices, ids, v => Number.isSafeInteger(v) && v > 0),
+        qty: readEntries(s.qty, ids, v => Number.isSafeInteger(v) && v >= 0),
+        budget: s.budget,
+      };
+    },
+  },
 );

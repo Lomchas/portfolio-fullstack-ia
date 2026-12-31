@@ -124,8 +124,10 @@ const sum = (moves: Move[]) => moves.reduce((s, m) => s + m.units, 0);
 const unitGain = (m: Move) =>
   state.value.items[m.sku].margin - state.value.cost[m.origin][m.dest];
 let pending = "";
+let reviewedRevision = 0;
 function confirmPlan() {
   pending = crypto.randomUUID();
+  reviewedRevision = state.value.revision;
   modal.value?.showModal();
 }
 async function send() {
@@ -134,6 +136,7 @@ async function send() {
   error.value = "";
   const payload = {
     id: pending,
+    expectedRevision: reviewedRevision,
     factors: [...factors.value],
     demand: demand.value,
     limit: capacity.value,

@@ -153,7 +153,10 @@ function show() {
   $(".metrics").innerHTML =
     card("Cruces confirmados", result.matched + " / " + result.rows.length) +
     card("Pendientes del banco", result.unmatched) +
-    card("Diferencia en COP", money(result.difference));
+    card("Diferencia en COP", money(result.difference)) +
+    card("Banco pendiente (neto)", money(result.totals.pendingBank)) +
+    card("Libro pendiente (neto)", money(result.totals.pendingLedger)) +
+    card("Asientos ocupados", result.counts.occupied);
   $(".track i").style.width =
     (100 * result.matched) / (result.rows.length || 1) + "%";
   $("#rows").innerHTML =
@@ -169,8 +172,10 @@ function show() {
             .join("") +
           "<td>" +
           (r.status === "Revisar"
-            ? '<button data-match="' + i + '">Revisar</button>'
-            : r.reason
+            ? '<button data-match="' + i + '">Revisar (' + r.availableCandidates + ')</button>'
+            : r.status === "Asiento ocupado"
+              ? '<span class="badge warn" title="Deshaz un cruce anterior para liberar el asiento">Asiento ocupado</span>'
+              : r.reason
               ? '<button class="secondary" data-undo="' +
                 i +
                 '">Deshacer cruce</button>'

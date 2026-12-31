@@ -1,4 +1,4 @@
-import { calendar } from "./calendar.mjs";
+import { calendar, validateHolidays } from "./calendar.mjs";
 import { schedule } from "./engine.mjs";
 import {
   $,
@@ -29,11 +29,11 @@ const example = [
   days: [3, 6, 4, 5, 3, 1][i],
   after: [[], [1], [1], [3], [2, 4], [5]][i],
 }));
-const store = persistence("orbita-v1", example);
-let tasks = store.read(),
+const legacyTasks = persistence("orbita-v1", example);
+let tasks = legacyTasks.read(),
   undo = [];
 $("#app").innerHTML =
-  '<section class="panel bar" style="margin-top:16px"><label>Proyecto<input id="project" maxlength="60"></label><label>Fecha inicial<input id="start" type="date" min="2000-01-01" max="2099-12-31"></label><label><input type="checkbox" id="weekdays"> Solo lunes a viernes</label><button id="blank" class="secondary">Nuevo plan</button></section><div class="metrics"></div><section class="panel"><div class="bar"><h2>Ruta crítica</h2><div class="bar"><button id="undo" class="secondary">Deshacer</button><button id="add">＋ Tarea</button></div></div><div class="scroll"><div id="chart" style="min-width:560px"></div></div><p>Selecciona una barra para editarla. Naranja indica tareas sin margen de retraso. Las coincidencias de personal se señalan sin cambiar las fechas. No se descuentan festivos.</p></section><div class="grid"><section class="panel"><h2 id="mode"></h2><form><label>Tarea<input name="task" required maxlength="60"></label><label>Responsable<input name="owner" maxlength="50"></label><label>Duración en días<input type="number" min="1" max="365" name="days" required></label><div id="deps"></div><div class="bar"><button>Guardar cambios</button><button type="button" id="remove" class="danger">Eliminar</button></div></form></section><section class="panel"><h2>Carga de trabajo</h2><label>Plazo en días de trabajo<input type="number" min="1" max="30000" value="15" id="deadline"></label><div id="detail"></div><div class="bar"><button id="download">Plan JSON</button><button id="export" class="secondary">Cronograma CSV</button></div><label>Importar plan JSON<input type="file" accept=".json"></label><p>El plan se guarda en este navegador. La importación sustituye el escenario y admite deshacer.</p></section></div>';
+  '<section class="panel bar" style="margin-top:16px"><label>Proyecto<input id="project" maxlength="60"></label><label>Fecha inicial<input id="start" type="date" min="2000-01-01" max="2099-12-31"></label><label><input type="checkbox" id="weekdays"> Solo lunes a viernes</label><label>Días no laborables<input id="holidays" maxlength="1200" placeholder="2027-01-01, 2027-01-11"></label><button id="blank" class="secondary">Nuevo plan</button></section><div class="metrics"></div><section class="panel"><div class="bar"><h2>Ruta crítica</h2><div class="bar"><button id="undo" class="secondary">Deshacer</button><button id="add">＋ Tarea</button></div></div><div class="scroll"><div id="chart" style="min-width:560px"></div></div><p>Selecciona una barra para editarla. Naranja indica tareas sin margen de retraso. Las coincidencias de personal se señalan sin cambiar las fechas. Los días no laborables se descuentan cuando los indicas.</p></section><div class="grid"><section class="panel"><h2 id="mode"></h2><form><label>Tarea<input name="task" required maxlength="60"></label><label>Responsable<input name="owner" maxlength="50"></label><label>Duración en días<input type="number" min="1" max="365" name="days" required></label><div id="deps"></div><div class="bar"><button>Guardar cambios</button><button type="button" id="remove" class="danger">Eliminar</button></div></form></section><section class="panel"><h2>Carga de trabajo</h2><label>Plazo en días de trabajo<input type="number" min="1" max="30000" value="15" id="deadline"></label><div id="detail"></div><div class="bar"><button id="download">Plan JSON</button><button id="export" class="secondary">Cronograma CSV</button></div><label>Importar plan JSON<input type="file" accept=".json"></label><p>El plan se guarda en este navegador. La importación sustituye el escenario y admite deshacer.</p></section></div>';
 const form = $("form");
 let editing;
 const pref = persistence("orbita-config-v2", {
@@ -42,35 +42,55 @@ const pref = persistence("orbita-config-v2", {
   weekdays: true,
   limit: 15,
 });
-const settings = pref.read();
-$("#start").value = settings.start;
-$("#project").value = settings.project;
-$("#weekdays").checked = settings.weekdays;
-$("#deadline").value = settings.limit;
+const store = persistence("orbita-state-v3", { tasks, settings: pref.read() });
+const saved = store.read();
+tasks = saved.tasks;
+let settings = { holidays: [], ...saved.settings };
+function displayConfig(config) {
+  $("#holidays").value = config.holidays.join(", ");
+  $("#start").value = config.start;
+  $("#project").value = config.project;
+  $("#weekdays").checked = config.weekdays;
+  $("#deadline").value = config.limit;
+}
+function checkedConfig(config, next = tasks) {
+  const normalized = {...config, holidays: validateHolidays(config.holidays ?? [])};
+  if (typeof normalized.project !== "string" || normalized.project.length > 60 ||
+      typeof normalized.weekdays !== "boolean" || !Number.isInteger(normalized.limit) ||
+      normalized.limit < 1 || normalized.limit > 30000 ||
+      typeof normalized.start !== "string" || normalized.start < "2000-01-01" ||
+      normalized.start > "2099-12-31") throw Error("Configuración inválida.");
+  calendar(schedule(next), normalized.start, normalized.weekdays, normalized.holidays);
+  return normalized;
+}
+function saveState(next, config) {
+  const validated = checkedConfig(config, next);
+  store.save({tasks:next, settings:validated});
+  tasks = next;
+  settings = validated;
+}
+displayConfig(settings);
 function prefs() {
   return {
     project: $("#project").value,
     start: $("#start").value,
     weekdays: $("#weekdays").checked,
     limit: $("#deadline").valueAsNumber || 0,
+    holidays: $("#holidays").value.split(",").map(x => x.trim()).filter(Boolean),
   };
 }
 $("#blank").onclick = run(() => {
   if (confirm("¿Iniciar otro plan? Exporta primero el actual.")) {
-    commit([]);
-    $("#project").value = "";
-    pref.save(prefs());
-    edit();
+    commit([], {...settings, project:""});
   }
 });
-for (const id of ["#start", "#weekdays", "#project", "#deadline"])
+for (const id of ["#start", "#weekdays", "#project", "#deadline", "#holidays"])
   $(id).onchange = run(() => {
-    if (!$("#start").checkValidity() || !$("#start").value)
-      throw Error("Revisa la fecha.");
-    if (!$("#deadline").value || !$("#deadline").checkValidity())
-      throw Error("Revisa el plazo.");
-    pref.save(prefs());
-    draw();
+    try {
+      saveState(tasks, prefs());
+      displayConfig(settings);
+      draw();
+    } catch (e) { displayConfig(settings); throw e; }
   });
 
 function edit(t) {
@@ -101,8 +121,9 @@ function draw() {
     duration = result.duration,
     ordered = calendar(
       result,
-      $("#start").value || settings.start,
-      $("#weekdays").checked,
+      settings.start,
+      settings.weekdays,
+      settings.holidays,
     );
   $("#undo").disabled = !undo.length;
   $(".metrics").innerHTML =
@@ -186,11 +207,11 @@ function draw() {
       ]),
     ]);
 }
-function commit(next) {
-  schedule(next);
-  store.save(next);
-  undo = [...undo.slice(-19), { tasks, config: prefs() }];
-  tasks = next;
+function commit(next, config = settings) {
+  const prior = { tasks, config: settings };
+  saveState(next, config);
+  undo = [...undo.slice(-19), prior];
+  displayConfig(settings);
   draw();
   edit(tasks[0]);
 }
@@ -221,22 +242,17 @@ form.onsubmit = run(() => {
 $("#remove").onclick = run(() => commit(tasks.filter((t) => t.id !== editing)));
 $("#undo").onclick = run(() => {
   const { tasks: prior, config } = undo.at(-1);
-  store.save(prior);
+  saveState(prior, config);
   undo.pop();
-  tasks = prior;
-  $("#start").value = config.start;
-  $("#project").value = config.project;
-  $("#weekdays").checked = config.weekdays;
-  $("#deadline").value = config.limit;
-  pref.save(config);
+  displayConfig(settings);
   draw();
   edit(tasks[0]);
 });
-$("#deadline").oninput = draw;
+
 $("#download").onclick = () =>
   download(
     "orbita.json",
-    JSON.stringify({ tasks, settings: prefs() }, null, 2),
+    JSON.stringify({ tasks, settings }, null, 2),
   );
 $("input[type=file]").onchange = run(async (e) => {
   const f = e.target.files[0];
@@ -245,28 +261,9 @@ $("input[type=file]").onchange = run(async (e) => {
   const raw = JSON.parse(await f.text());
   if (Array.isArray(raw)) commit(raw);
   else {
-    const o = raw.settings;
-    if (
-      !o ||
-      typeof o.project !== "string" ||
-      o.project.length > 60 ||
-      typeof o.weekdays !== "boolean" ||
-      !Number.isInteger(o.limit) ||
-      o.limit < 1 ||
-      o.limit > 30000 ||
-      typeof o.start !== "string" ||
-      o.start < "2000-01-01" ||
-      o.start > "2099-12-31"
-    )
-      throw Error("Configuración inválida");
-    calendar(schedule(raw.tasks), o.start, o.weekdays);
-    commit(raw.tasks);
-    $("#start").value = o.start;
-    $("#project").value = o.project;
-    $("#weekdays").checked = o.weekdays;
-    $("#deadline").value = o.limit;
-    pref.save(o);
-    draw();
+    if (!raw || typeof raw !== "object" || !raw.settings)
+      throw Error("Configuración inválida.");
+    commit(raw.tasks, raw.settings);
   }
   message("Plan importado.");
 });

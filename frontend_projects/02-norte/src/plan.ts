@@ -9,6 +9,7 @@ export type Entry = {
   limit: number;
   moves: Move[];
   gain: number;
+  expectedRevision?: number;
 };
 export type Snapshot = Network & { revision: number; history: Entry[] };
 
@@ -29,6 +30,10 @@ export function plan(
   factors = [0, 0, 0],
 ) {
   if (net.stores.length !== 3) throw Error("Este modelo requiere tres sedes");
+  if (!Number.isSafeInteger(limit) || limit < 0 || limit > 100000000 ||
+      !Number.isFinite(demand) || factors.length !== 3 ||
+      factors.some(f => !Number.isFinite(f) || demand + f < 0 || demand + f > 500))
+    throw Error("Revisa la capacidad y demanda de cada sede.");
   const excess = balance(net, demand, factors);
   const missing = shortage(excess.flat());
   const candidates: (Move & { benefit: number })[] = [];
@@ -62,13 +67,29 @@ export function plan(
   return { moves, missing, total, gain };
 }
 
+// A reviewed plan is a transaction: reject stale or altered proposals before
+// modifying stock, and avoid duplicate confirmations after a retry.
 export function apply(snapshot: Snapshot, entry: Entry): Snapshot {
+  if (entry.id && snapshot.history.some(e => e.id === entry.id))
+    throw Error("Este plan ya fue confirmado.");
+  if (entry.expectedRevision !== undefined && entry.expectedRevision !== snapshot.revision)
+    throw Error("El inventario cambió. Revisa otra vez el plan.");
+  const expected = plan(snapshot, entry.demand, entry.limit, entry.factors);
+  if (!Array.isArray(entry.moves) || entry.gain !== expected.gain ||
+      entry.moves.length !== expected.moves.length ||
+      !entry.moves.every((move, i) => {
+        const correct = expected.moves[i];
+        return move?.sku === correct.sku && move.origin === correct.origin &&
+          move.dest === correct.dest && move.units === correct.units;
+      }))
+    throw Error("El plan ya no coincide con las existencias y parámetros actuales.");
+  if (!expected.total) return snapshot;
   const next = structuredClone(snapshot);
-  for (const { sku, origin, dest, units } of entry.moves) {
+  for (const { sku, origin, dest, units } of expected.moves) {
     next.items[sku].stock[origin] -= units;
     next.items[sku].stock[dest] += units;
   }
   next.revision++;
-  next.history.unshift(entry);
+  next.history.unshift(structuredClone(entry));
   return next;
 }

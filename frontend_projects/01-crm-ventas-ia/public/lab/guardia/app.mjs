@@ -1,11 +1,12 @@
 import { mount } from "../pipeline.mjs";
 import * as engine from "./engine.mjs";
 import { $, card, esc, csv, run } from "../shared.mjs";
+import { readEntries } from "../session.mjs";
 let owners = new Map();
 mount(
   engine,
-  (r, same) => {
-    if (!same) owners = new Map();
+  (r, same, restored) => {
+    if (!same) owners = new Map(restored?.owners ?? []);
     $(".metrics").innerHTML = r.metrics.map((m) => card(...m)).join("");
     const teams = [...new Set(r.rows.map((row) => row[1]))];
     $("#output").innerHTML =
@@ -13,7 +14,7 @@ mount(
  <div class="bar"><label>Equipo<select id="team"><option value="">Todos</option>${teams.map((t) => "<option>" + esc(t) + "</option>").join("")}</select></label>
  <label>Cola<select id="view"><option value="">Todos los abiertos</option><option>Vencido</option><option>Avisar</option><option>En plazo</option><option>Sin asignar</option></select></label>
  <button id="out">Descargar turno</button></div><div id="tickets"></div>
- <p>${esc(r.note)} Las asignaciones se conservan durante esta sesión mientras uses el mismo lote. Descarga el turno antes de cambiar de archivo.</p>`;
+ <p>${esc(r.note)} Guarda la sesión JSON para retomar las asignaciones más adelante o antes de cambiar de archivo.</p>`;
     function draw() {
       const team = $("#team").value,
         v = $("#view").value;
@@ -30,6 +31,7 @@ mount(
           )
           .join("") || "<p>Sin casos para este filtro.</p>";
       $("#tickets").oninput = (e) => {
+        if (e.target.dataset.index === undefined) return;
         const id = rows[e.target.dataset.index][0],
           owner = e.target.value.trim();
         if (owner) owners.set(id, owner);
@@ -58,4 +60,11 @@ mount(
     )
     .join(""),
   "Admite el archivo de pendientes de Campo. En prioridad usa alta, media o baja. En estado usa abierto o cerrado. Minutos indica el tiempo transcurrido.",
+  {
+    capture: () => ({ owners: [...owners] }),
+    validate: (s, r) => ({
+      owners: readEntries(s?.owners, new Set(r.rows.map(row => row[0])),
+        v => typeof v === "string" && v.trim().length > 0 && v.length <= 60 && !/[\r\n]/.test(v)),
+    }),
+  },
 );

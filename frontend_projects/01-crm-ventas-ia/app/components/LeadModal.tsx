@@ -48,7 +48,8 @@ export default function LeadModal({ initial, onClose }: { initial?: Lead | null;
     const value = Number(form.value);
     if (!Number.isFinite(value) || value < 0) return setError("El valor debe ser un número mayor o igual a 0.");
     const closeDate = new Date(form.expectedClose);
-    const expectedClose = Number.isNaN(closeDate.getTime()) ? new Date().toISOString() : closeDate.toISOString();
+    if (!form.expectedClose || Number.isNaN(closeDate.getTime())) return setError("Selecciona una fecha de cierre válida.");
+    const expectedClose = form.expectedClose;
     const stageId = pipeline?.stages.some((s) => s.id === form.stageId) ? form.stageId : pipeline?.stages[0]?.id ?? form.stageId;
     const base = {
       name: form.name.trim(),
@@ -56,7 +57,7 @@ export default function LeadModal({ initial, onClose }: { initial?: Lead | null;
       email: form.email.trim(),
       phone: form.phone.trim(),
       value,
-      currency: state.settings.currency,
+      currency: initial?.currency ?? state.settings.currency,
       pipelineId: pipeline?.id ?? state.settings.activePipelineId,
       stageId,
       ownerId: form.ownerId,
@@ -85,7 +86,7 @@ export default function LeadModal({ initial, onClose }: { initial?: Lead | null;
           <div className="sm:col-span-1"><p className="mb-1 text-xs text-slate-400">Empresa *</p><Input value={form.company} onChange={(e) => set("company", e.target.value)} /></div>
           <div className="sm:col-span-1"><p className="mb-1 text-xs text-slate-400">Email</p><Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} /></div>
           <div className="sm:col-span-1"><p className="mb-1 text-xs text-slate-400">Teléfono</p><Input value={form.phone} onChange={(e) => set("phone", e.target.value)} /></div>
-          <div className="sm:col-span-1"><p className="mb-1 text-xs text-slate-400">Valor {state.settings.currency}</p><Input type="number" min={0} value={form.value} onChange={(e) => set("value", Number(e.target.value))} /></div>
+          <div className="sm:col-span-1"><p className="mb-1 text-xs text-slate-400">Valor {initial?.currency ?? state.settings.currency}</p><Input type="number" min={0} value={form.value} onChange={(e) => set("value", Number(e.target.value))} /></div>
           <div className="sm:col-span-1"><p className="mb-1 text-xs text-slate-400">Cierre esperado</p><Input type="date" value={form.expectedClose} onChange={(e) => set("expectedClose", e.target.value)} /></div>
           <div className="sm:col-span-1"><p className="mb-1 text-xs text-slate-400">Etapa</p><Select value={form.stageId} onChange={(e) => set("stageId", e.target.value)}>{pipeline?.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></div>
           <div className="sm:col-span-1"><p className="mb-1 text-xs text-slate-400">Responsable</p><Select value={form.ownerId} onChange={(e) => set("ownerId", e.target.value)}>{state.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></div>

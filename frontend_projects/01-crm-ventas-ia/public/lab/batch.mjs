@@ -24,12 +24,12 @@ export function read(raw, columns) {
       );
     const key = fields[0];
     if (seen.has(key)) {
-      if (seen.get(key) !== line)
+      if (seen.get(key) !== JSON.stringify(fields))
         throw Error("Valores incompatibles para " + key);
       duplicates++;
       continue;
     }
-    seen.set(key, line);
+    seen.set(key, JSON.stringify(fields));
     records.push(Object.fromEntries(columns.map((k, i) => [k, fields[i]])));
   }
   return { records, duplicates };
