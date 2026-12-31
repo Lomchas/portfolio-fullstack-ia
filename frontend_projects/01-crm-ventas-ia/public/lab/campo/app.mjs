@@ -1,3 +1,4 @@
+import { campoIncidents } from "../mobile-handoff.mjs";
 import { backupControls } from "../mobile-backup.mjs";
 import { offline, database, thumbnail, LocalConflictError } from "../offline.mjs";
 import {
@@ -35,7 +36,7 @@ $("#app").innerHTML =
         '"><option value="">Sin evaluar</option><option>Conforme</option><option>Hallazgo</option><option>No aplica</option></select></label>',
     )
     .join("") +
-  '<label>Observaciones<textarea name="notes" rows="3" maxlength="500" placeholder="Detalla cualquier hallazgo"></textarea></label><label>Acción correctiva<input name="action" placeholder="Ej. Separar unidades dañadas" maxlength="160"></label><div class="row"><label>Asignada a<input name="assignee" maxlength="45"></label><label>Prioridad<select name="priority"><option value="media">Media</option><option value="alta">Alta</option><option value="baja">Baja</option></select></label></div><label>Foto opcional<input type="file" accept="image/*" capture="environment"></label><button>Guardar inspección</button></form></section><section class="panel"><div class="bar hide-print"><h2>Historial local</h2><button id="export" class="secondary">Exportar CSV</button></div><label class="hide-print">Buscar por lote o responsable<input type="search"></label><div class="bar hide-print"><label><input type="checkbox" id="pending"> Solo abiertos</label><button id="guard" class="secondary">CSV para Guardia</button></div><div id="reports"></div></section></div>';
+  '<label>Observaciones<textarea name="notes" rows="3" maxlength="500" placeholder="Detalla cualquier hallazgo"></textarea></label><label>Acción correctiva<input name="action" placeholder="Ej. Separar unidades dañadas" maxlength="160"></label><div class="row"><label>Asignada a<input name="assignee" maxlength="45"></label><label>Prioridad<select name="priority"><option value="media">Media</option><option value="alta">Alta</option><option value="baja">Baja</option></select></label></div><label>Foto opcional<input type="file" accept="image/*" capture="environment"></label><button>Guardar inspección</button></form></section><section class="panel"><div class="bar hide-print"><h2>Historial local</h2><button id="export" class="secondary">Exportar CSV</button></div><label class="hide-print">Buscar por lote o responsable<input type="search"></label><div class="bar hide-print"><label><input type="checkbox" id="pending"> Solo abiertos</label><button id="guard" class="secondary">CSV para Guardia</button><button id="guard-json" class="secondary">JSON v1 para Guardia</button></div><div id="reports"></div></section></div>';
 let records = [];
 let busy = false;
 const exclusive = fn => async (...args) => {
@@ -65,6 +66,11 @@ $("#guard").onclick = () => {
     "Carga este archivo en Guardia. Solo incluye el ID, categoría, prioridad, antigüedad y estado de los hallazgos abiertos.",
   );
 };
+$("#guard-json").onclick = run(exclusive(async () => {
+  const envelope=campoIncidents(await db.all());
+  download("campo-incidencias-"+envelope.id+".json",JSON.stringify(envelope,null,2));
+  message("Propuesta de entrega local: "+envelope.records.length+" hallazgos abiertos, solo ID y clasificación. Importa y revisa en Guardia; no sincroniza ni envía datos.");
+}));
 $("#app").insertAdjacentHTML(
   "beforeend",
   '<dialog id="resolution"><h2>Verificar corrección</h2><p id="item"></p><form><label>Quién verifica<input required name="reviewer" maxlength="45"></label><label>Resultado de la verificación<textarea required minlength="5" maxlength="300" name="proof"></textarea></label><div class="bar"><button class="secondary" type="button">Cancelar</button><button>Registrar cierre</button></div></form></dialog>',
