@@ -22,14 +22,14 @@ Seed imprime tokens aleatorios **una sola vez**: no subirlos a Git, URL, captura
 
 1. Como demo-a/operator en dock-1, registrar hallazgo con categoría Calidad y prioridad Alta (contrato API quality/high). La entrada de fecha/hora usa hora local del navegador: por ejemplo, en Colombia 2026-12-30 a las 07:00 corresponde a 2026-12-30T12:00:00Z. Debe aparecer una única incidencia open/version 1. La hora de detección la declara cliente; receivedAt es hora independiente de servidor.
 2. Entrar como supervisor demo-a, asignar operator de misma sede. Se vuelve assigned/version 2. No puede verificar aún.
-3. Entrar como operator asignado y pulsar **Declarar corrección** después de simularla: corrected/version 3, con corrector y correctedAt del servidor. No reasignar después. 
+3. Entrar como operator asignado y pulsar **Declarar corrección** después de simularla: corrected/version 3, con corrector y correctedAt del servidor. No reasignar después.
 4. Entrar como supervisor distinto del corrector: **Verificar corrección**: closed/version 4, verifiedAt de servidor. **Ver auditoría** como supervisor/auditor: cuatro eventos y revisiones. Auditor sólo lee; operario no asigna/verifica; other-site/demo-b no ven los datos de demo-a/dock-1.
 5. Cambiar filtros de estado/sede/prioridad/categoría. La cola ordena activos antes de cerrados, después prioridad, estado, recepción descendente e ID; UI muestra 50 por página y totales de todo ámbito autorizado bajo filtros. Cada mutación/actualización vuelve primera página. El cursor firmado opaco liga filtros/actor/rol, expira al reiniciar; no es snapshot global.
 
 ## 4. Recorrido B · inventario V6
 
-1. En **Inventario**, entrar como demo-a/operator y seleccionar dock-1. SKU-01 en seed nuevo muestra 10 unidades, revisión 1. Introducir contado 12, motivo controlado, revisar delta +2 y confirmar propuesta. Resultado: pending/version 1, no cambia saldo. 
-2. Entrar como supervisor distinto, revisar propuesta pendiente y aprobar; resultado approved/version 2, saldo 12/revisión 2; se registra un movimiento +2 y evento de revisión en una transacción. auditor consulta movimientos y auditoría sin mutar. 
+1. En **Inventario**, entrar como demo-a/operator y seleccionar dock-1. SKU-01 en seed nuevo muestra 10 unidades, revisión 1. Introducir contado 12, motivo controlado, revisar delta +2 y confirmar propuesta. Resultado: pending/version 1, no cambia saldo.
+2. Entrar como supervisor distinto, revisar propuesta pendiente y aprobar; resultado approved/version 2, saldo 12/revisión 2; se registra un movimiento +2 y evento de revisión en una transacción. auditor consulta movimientos y auditoría sin mutar.
 3. Para probar conflicto, crear dos propuestas sobre misma revisión vigente antes de aprobar una. Tras aprobación, la otra queda obsoleta: no aplicar un segundo movimiento automáticamente. Rechazar con motivo entre stale-count, invalid-count, insufficient-evidence; saldo no cambia. No reintentar usando cifras nuevas sin recuento y aprobación.
 4. Probar otro tenant/sede: no debe ver SKU/propuesta del primero. Los KPI son del conjunto de ámbito completo, no sólo registros de página. Si se pierde respuesta o consulta, UI muestra desconocido y bloquea nuevas mutaciones hasta recuperar.
 
@@ -53,7 +53,7 @@ python3 server.py migrate --db pilot-v3.sqlite --output migrated-v4.sqlite
 python3 server.py serve --db migrated-v4.sqlite
 ```
 
-La migración conserva origen, incidencias, auditoría/replays; no inventa correctores antiguos ni saldos. v0/v1 requieren eventos originales para receivedAt; si falta, aborta. Una base migrada tiene inventario vacío: usar seed en otro archivo para demo con stock. 
+La migración conserva origen, incidencias, auditoría/replays; no inventa correctores antiguos ni saldos. v0/v1 requieren eventos originales para receivedAt; si falta, aborta. Una base migrada tiene inventario vacío: usar seed en otro archivo para demo con stock.
 Respaldo de base v4 y restauración a destino nuevo:
 
 ```sh
@@ -73,7 +73,7 @@ python3 -m unittest discover -v
 node --test enterprise_platform/web/*.test.mjs
 ```
 
-Pruebas incluyen roles, cruces tenant/sede, transición/auto-verificación prohibidas, revisión concurrente, reintentos idénticos y pérdida de respuesta, backups/migración, cola/cursores, totales de más de 200 filas, transacciones de inventario y contrato JS contra HTTP Python real. Los tests del DOM mínimo no equivalen a visual real: repetir ambos recorridos personalmente en loopback, verificar teclado/390 px y red interrumpida, sin exponer servidor. [Gate V6](../../docs/PILOT_V6_ACCEPTANCE.md) distingue evidencia, resultados esperados y limitaciones. 
+Pruebas incluyen roles, cruces tenant/sede, transición/auto-verificación prohibidas, revisión concurrente, reintentos idénticos y pérdida de respuesta, backups/migración, cola/cursores, totales de más de 200 filas, transacciones de inventario y contrato JS contra HTTP Python real. Los tests del DOM mínimo no equivalen a visual real: repetir ambos recorridos personalmente en loopback, verificar teclado/390 px y red interrumpida, sin exponer servidor. [Gate V6](../../docs/PILOT_V6_ACCEPTANCE.md) distingue evidencia, resultados esperados y limitaciones.
 - 409: actualizar, no repetir con revisión/trama nueva hasta leer el dato vigente. Reintento idéntico sólo si era el mismo comando.
 - 404/403: revisar identidad y sede, no desbloquear controles ni forzar una mutación.
 - 400 de cursor: consultar primera página; una lista viva no es snapshot persistente.

@@ -22,16 +22,16 @@ npm run dev -- --hostname 127.0.0.1
 
 Abrir http://127.0.0.1:3000/lab/orbita/index.html.
 1. Usar muestra inicial. Cambiar responsable de **Adecuar la red**, que comparte Mario con otra tarea; observar dos conflictos pasar a cero en el escenario original.
-2. Editar duración de actividad crítica, **Guardar cambios**, comparar fecha final y holgura. Definir días de trabajo lunes–viernes, añadir fecha no laborable dentro del proyecto: fechas se actualizan sin inventar festivos. 
-3. Agregar dependencia circular o inexistente: no aceptar plan inválido. Cambiar una actividad, **Deshacer**: comparar estado anterior. 
+2. Editar duración de actividad crítica, **Guardar cambios**, comparar fecha final y holgura. Definir días de trabajo lunes–viernes, añadir fecha no laborable dentro del proyecto: fechas se actualizan sin inventar festivos.
+3. Agregar dependencia circular o inexistente: no aceptar plan inválido. Cambiar una actividad, **Deshacer**: comparar estado anterior.
 4. Descargar **Plan JSON** y **Cronograma CSV**. Probar **Importar plan JSON** en perfil separado; revisar confirmación, calendario y persistencia al recargar. **Nuevo plan** sustituye escenario, guardar antes.
 
 ## 4. Panel «Órdenes comerciales · plan de entrega»
 
 1. En [CRM](crm.md) crear 3 órdenes ficticias con aceptación 2027-01-04 y entrega 2027-01-08, etiquetadas Demo parada A/B/C, unidades 2/3/2. V5 usa lat/lon ficticias 6.200/-75.500, 6.201/-75.501, 6.202/-75.502, ventanas 09:00–10:00, 09:30–11:00 y 12:00–13:00, servicios 10/15/20 minutos. Exportar las tres.
 2. En **Paquete CRM JSON**, elegir JSON v1 work-orders/source crm. Ver previsualización de nuevas/repetidas, IDs, fechas, destinos y unidades; **Confirmar importación** inicia 9 tareas, ninguna completada. Importar duplicado idéntico no altera confirmaciones; contradicción de ID, etiqueta o fecha se rechaza. Límite 500 KB del panel.
-3. En cada tarea asignar un responsable ficticio distinto y duración 1 día; pulsar **Aplicar** y confirmar. Repetir asignaciones cruzadas primero para observar conflicto, corregir antes de avanzar. El inicio se define lunes–viernes mediante **Aplicar inicio**. Editar fecha/responsable/duración invalida cumplimiento previo. 
-4. Confirmar **realizada** cada tarea respetando predecesoras, revisar fecha y conflictos. Luego **Confirmar lista** en cada pedido; no permite orden con falta de tareas, cruces o incumplimiento de plazo. Elegir **Incluir en salida** y **Exportar paquete de entregas listas**. Seleccionar 2 primeras (5 unidades) y tercera (2) por separado para Ruta; no se ejecuta entrega. 
+3. En cada tarea asignar un responsable ficticio distinto y duración 1 día; pulsar **Aplicar** y confirmar. Repetir asignaciones cruzadas primero para observar conflicto, corregir antes de avanzar. El inicio se define lunes–viernes mediante **Aplicar inicio**. Editar fecha/responsable/duración invalida cumplimiento previo.
+4. Confirmar **realizada** cada tarea respetando predecesoras, revisar fecha y conflictos. Luego **Confirmar lista** en cada pedido; no permite orden con falta de tareas, cruces o incumplimiento de plazo. Elegir **Incluir en salida** y **Exportar paquete de entregas listas**. Seleccionar 2 primeras (5 unidades) y tercera (2) por separado para Ruta; no se ejecuta entrega.
 5. **Guardar respaldo JSON** y **Restaurar respaldo** validan todo el plan; **Nuevo lote** requiere confirmación. No mezclar el respaldo del plan general con el panel comercial.
 
 El fixture V5 valida 3 órdenes → 9 tareas → 7 unidades (dos paquetes 5+2). Si todo va en un único envío con capacidad 5, Ruta debe declarar infactible. No es una medición de operación real.

@@ -20,7 +20,7 @@ npm ci
 npm run dev -- --hostname 127.0.0.1
 ```
 
-Abrir http://127.0.0.1:3000/lab/reconix/index.html. 
+Abrir http://127.0.0.1:3000/lab/reconix/index.html.
 1. Pulsar **Ejemplo** y comparar. La muestra tiene tres cruces automáticos sobre cinco movimientos bancarios. B02 es 450.000 con dos candidatos L02/L03; no debe confirmarse automáticamente.
 2. En el movimiento B02, **Revisar (2)**; elegir L02 y motivo “Comprobante de caja 247” (ficticio), **Confirmar cruce**. Esperar cuatro cruces confirmados; L03 queda pendiente en libro y B04 sin asiento. Un asiento reservado no puede usarse otra vez, aunque otro banco tuviera ese candidato; el estado **Asiento ocupado** exige deshacer una decisión previa.
 3. Deshacer el cruce manual y comprobar L02 disponible. Cambiar **Margen de fecha** a 0; comparar los nuevos resultados sin asumir que un candidato ahora libre es automático. Verificar banco = conciliado + saldo banco pendiente; libro = conciliado + saldo libro pendiente (importes firmados).
@@ -28,9 +28,9 @@ Abrir http://127.0.0.1:3000/lab/reconix/index.html.
 
 ## 4. Importación desde CRM y revisión en Caja
 
-1. En [CRM](crm.md), crear obligación COP aprobada y exportar JSON. En Reconix preparar primero **Importar dos CSV**: el banco ficticio que se desea conservar y un libro provisional. Usar las columnas del ejemplo descargable (ID, fecha, referencia, pesos enteros con signo); no modificar datos de origen reales. 
+1. En [CRM](crm.md), crear obligación COP aprobada y exportar JSON. En Reconix preparar primero **Importar dos CSV**: el banco ficticio que se desea conservar y un libro provisional. Usar las columnas del ejemplo descargable (ID, fecha, referencia, pesos enteros con signo); no modificar datos de origen reales.
 2. **Importar obligaciones CRM** acepta envelope v1 kind receivables/source crm (máximo 2 MiB, 1.000 filas), campos id, quoteId, date, ref, amount COP positivo hasta 100.000.000.000, currency COP. La referencia interna exacta se conserva; duplicados idénticos se canonicalizan, contradicciones se rechazan.
-3. La previsualización conserva banco y propone nuevo libro; comprobar filas e importe. **Guardar copia y reemplazar libro** descarga respaldo de la sesión anterior y reemplaza sólo al confirmar; reinicia decisiones. Cancelar no muta. 
+3. La previsualización conserva banco y propone nuevo libro; comprobar filas e importe. **Guardar copia y reemplazar libro** descarga respaldo de la sesión anterior y reemplaza sólo al confirmar; reinicia decisiones. Cancelar no muta.
 4. El panel **Revisión de obligaciones CRM** distingue unique-exact, manual-documented, ambiguous-exact, candidate-occupied, same-ref-different-amount y no-exact-candidate. Si referencia coincide pero importe difiere, muestra posible parcial para revisión; no suma pagos parciales ni autoriza un cruce no exacto. Exportar **revisión JSON**: sólo id, ref, amount, status y reason controlado, sin identificador de banco ni razón libre.
 5. [Caja](caja.md) muestra total comercial, importe de revisión confirmada, importe pendiente y estados; no prueba pago real.
 

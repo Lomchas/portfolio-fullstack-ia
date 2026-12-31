@@ -8,7 +8,7 @@ Para una empresa de reparto, elegir paradas en un orden factible exige considera
 
 ## 2. Arquitectura y algoritmos
 
-`public/lab/ruta/engine.mjs`: Held–Karp exacto para hasta 12 destinos en modo libre, matriz dirigida o distancias geodésicas; origen es primera fila, circuito o final libre. Complejidad O(n²2ⁿ) tiempo/O(n2ⁿ) memoria. Con horario opcional, genera itinerario de minutos absolutos desde medianoche del primer día, usando distancias no redondeadas antes del redondeo de cada tramo; servicio en destinos, no al regreso a base. 
+`public/lab/ruta/engine.mjs`: Held–Karp exacto para hasta 12 destinos en modo libre, matriz dirigida o distancias geodésicas; origen es primera fila, circuito o final libre. Complejidad O(n²2ⁿ) tiempo/O(n2ⁿ) memoria. Con horario opcional, genera itinerario de minutos absolutos desde medianoche del primer día, usando distancias no redondeadas antes del redondeo de cada tramo; servicio en destinos, no al regreso a base.
 
 `constrained.mjs`: DFS exacto acotado a nueve destinos con ventanas y capacidad de un solo vehículo/viaje. Poda por costo no negativo y ventanas; `ceil` de minutos de viaje, espera si llega temprano y servicio debe terminar dentro de ventana inclusiva. Minimiza distancia entre recorridos factibles, desempata por hora final y luego IDs. No hay división automática, múltiples vehículos ni recargas. `dispatch.mjs` prepara manifiesto desde Órbita. Interfaz en `app.mjs`, adaptador HTTP en `lib/services/ruta.mjs`; el cálculo local usa los mismos motores que POST. Las entradas viven en memoria y se pueden exportar/restaurar con JSON; no hay base central.
 
@@ -24,16 +24,16 @@ npm run dev -- --hostname 127.0.0.1
 
 Abrir http://127.0.0.1:3000/lab/ruta/index.html.
 1. **Ejemplo** o importar **Paradas CSV** con nombre, latitud y longitud; primera fila base. Usar ubicaciones ficticias. **Matriz CSV** permite distancias dirigidas con diagonal 0 y mismo orden que paradas. Ejemplo base→A 8 km, A→base 10 km: recorrido retorno 18 km, sin retorno 8 km.
-2. Establecer **Salida**, **Velocidad km/h**, **Min/visita** y retorno/final libre; pulsar **Planificar recorrido →**. Revisar orden, recorrido, tiempos, servicio sólo en destinos y cambio de día si corresponde. 
+2. Establecer **Salida**, **Velocidad km/h**, **Min/visita** y retorno/final libre; pulsar **Planificar recorrido →**. Revisar orden, recorrido, tiempos, servicio sólo en destinos y cambio de día si corresponde.
 3. **Volver a línea recta** descarta matriz personalizada; la aproximación geodésica no es itinerario urbano. **Hoja CSV**, **Datos API** e **Imprimir** exportan; **Restaurar datos de ruta JSON** valida antes de sustituir y reproduce cálculo. No usa mapa de tráfico.
 
 ## 4. Viaje con restricciones desde Órbita
 
-1. En [Órbita](orbita.md), exportar órdenes listas (datos sintéticos), en Ruta **Importar despacho de Órbita JSON**, revisar/conservar base y **Confirmar manifiesto**. El reemplazo invalida matriz previa: vuelve a cargar la matriz de cada paquete en el orden correcto. 
-2. Manifiesto v1 dispatch-ready/orbita, 1–9 entregas mismas fecha 2000–2099; id, workOrderId, stopId, etiqueta Demo parada CODE, lat/lon, date, ventanas Medellín HH:mm, servicio 0–720 minutos dentro de ventana, units 1–1.000.000. Etiquetas únicas ignorando mayúsculas, IDs válidos. 
-3. Configurar **Capacidad del vehículo (unidades)** (entero 1–9.000.000), hora de salida, velocidad y regreso opcional con hora límite. Probar las tres entregas de fixture V5 A=2 B=3 C=2, capacidad 5: siete supera capacidad y se rechaza sin itinerario parcial. 
+1. En [Órbita](orbita.md), exportar órdenes listas (datos sintéticos), en Ruta **Importar despacho de Órbita JSON**, revisar/conservar base y **Confirmar manifiesto**. El reemplazo invalida matriz previa: vuelve a cargar la matriz de cada paquete en el orden correcto.
+2. Manifiesto v1 dispatch-ready/orbita, 1–9 entregas mismas fecha 2000–2099; id, workOrderId, stopId, etiqueta Demo parada CODE, lat/lon, date, ventanas Medellín HH:mm, servicio 0–720 minutos dentro de ventana, units 1–1.000.000. Etiquetas únicas ignorando mayúsculas, IDs válidos.
+3. Configurar **Capacidad del vehículo (unidades)** (entero 1–9.000.000), hora de salida, velocidad y regreso opcional con hora límite. Probar las tres entregas de fixture V5 A=2 B=3 C=2, capacidad 5: siete supera capacidad y se rechaza sin itinerario parcial.
 4. Elegir dos paquetes manualmente en Órbita: A+B (5) y C (2), misma fecha 2027-01-08. Para A+B, usar matriz en orden base/A/B; para C, base/C:
- 
+
 ```text
 A+B: [[0,10,12],[15,0,8],[12,20,0]]
 C: [[0,7],[9,0]]
@@ -62,7 +62,7 @@ Fuentes: [Held–Karp](../../frontend_projects/01-crm-ventas-ia/public/lab/ruta/
 node --test tests/backend-contract.test.mjs tests/backend-session.test.mjs tests/ruta-constrained.test.mjs tests/v5-vertical.test.mjs
 ```
 
-Cubre matrices asimétricas, tiempos y medianoche, capacidad, ventana inclusiva, desempate, retorno, límites 9/12, JSON inválido y comparación con oráculo independiente por permutaciones. Al correr servidor, ejecutar smoke HTTP `DEMO_ORIGIN=http://127.0.0.1:3000 node --test tests/smoke.mjs`. Repetir el flujo manual y comprobar restauración en otro perfil. Si matriz inválida, conservar último escenario, volver a descargar plantilla después de importar nuevas paradas. Si manifiesto no es factible, revisar hora, servicio y capacidad, y dividir manualmente si autorizado. Una ruta no confirma despacho ni entrega. 
+Cubre matrices asimétricas, tiempos y medianoche, capacidad, ventana inclusiva, desempate, retorno, límites 9/12, JSON inválido y comparación con oráculo independiente por permutaciones. Al correr servidor, ejecutar smoke HTTP `DEMO_ORIGIN=http://127.0.0.1:3000 node --test tests/smoke.mjs`. Repetir el flujo manual y comprobar restauración en otro perfil. Si matriz inválida, conservar último escenario, volver a descargar plantilla después de importar nuevas paradas. Si manifiesto no es factible, revisar hora, servicio y capacidad, y dividir manualmente si autorizado. Una ruta no confirma despacho ni entrega.
 
 Próximos pasos: motor VRP multi-vehículo, matriz validada con proveedor autorizado y costos reales, políticas de privacidad de geodatos, disponibilidad/turnos, control de autorización, monitorización y validación con despachos reales. No extrapolar complejidad exponencial de la demo a flota grande.
 
