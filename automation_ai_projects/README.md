@@ -60,3 +60,11 @@ Demos de automatización e IA para negocios y ventas. No siempre se "despliegan"
 - [ ] `03-lead-scoring-ia` — Scoring automático de leads
 
 </details>
+
+### Continuidad de turnos y revisión de compras
+
+**Guardia:** guarda el JSON al terminar un turno. En el turno siguiente importa primero el CSV actualizado y procesa el lote; después usa «Recuperar responsables de turno anterior» con el JSON viejo. Solo recupera responsables de IDs todavía abiertos cuyo equipo no cambió; conserva los responsables ya asignados y muestra cuántos se omitieron por cierre/ausencia, cambio de equipo o asignación existente. El resumen por equipo cuenta abiertos, vencidos, sin asignar y urgentes sin asignar (vence o requiere aviso). Descarga ese resumen aparte del CSV de entrega. Guarda un JSON nuevo si deseas conservar el traspaso. Verifica que el ID sigue identificando el mismo incidente: no existe una base central que compruebe reutilización de IDs ni un reloj en vivo.
+
+**Abasto:** después de confirmar precios y cantidades, la tabla de cobertura muestra todas las referencias, incluso las que no recibieron presupuesto, con saldo inicial más tránsito, objetivo, unidades propuestas, saldo proyectado y brecha pendiente. El CSV consolidado de revisión se habilita si la propuesta no supera presupuesto; no equivale a una orden de compra. Los botones por proveedor siguen disponibles para propuestas positivas. El recibo JSON de la CLI `--budget` incluye `pendingReferences`, el número de SKU con brecha luego de la asignación. La cobertura supone que las unidades en tránsito y propuestas llegan a tiempo, no considera caducidad ni variaciones de demanda.
+
+Prueba de regresión: `node --test tests/automation-handoff.test.mjs tests/automation-session.test.mjs` desde la carpeta CRM. Prueba manual: importar un turno nuevo con un caso cerrado, uno reasignado a otro equipo, otro previamente asignado y otro vigente; recuperar JSON anterior y confirmar el resumen de resultados. Para Abasto, limitar presupuesto, priorizar cobertura y revisar que las brechas de los SKU sin compra aparecen en el CSV consolidado. No hay envío de avisos ni órdenes, conectores reales, aprobación multiusuario o forecast de temporada; esos son requisitos futuros separados del piloto local.
