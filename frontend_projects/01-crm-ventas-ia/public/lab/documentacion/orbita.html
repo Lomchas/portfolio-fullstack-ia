@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="description" content="Planificación y preparación de pedidos">
+<meta name="source-sha256" content="4352738c39f61c8673f19773a7af0f4bf69327184178caa275614c9f095935e6">
+<title>Órbita · Documentación Daniel Losada</title>
+<link rel="stylesheet" href="../operaciones/styles.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<header class="top"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Centro de documentación</small></span></a>
+<nav aria-label="Navegación principal"><a href="./index.html">Documentación</a><a href="../operaciones/index.html">Casos conectados</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></header>
+<main id="contenido">
+<nav class="breadcrumb" aria-label="Ruta de navegación"><a href="./index.html">Documentación</a> <span aria-hidden="true">/</span> <a href="./index.html#despacho">Despacho</a> <span aria-hidden="true">/</span> <span aria-current="page">Órbita</span></nav>
+<header class="docs-hero project-hero"><p class="eyebrow">Aplicación · GUÍA INDEPENDIENTE</p><h1>Órbita · planificación y preparación de pedidos</h1><p>Planificación y preparación de pedidos.</p><p class="small">Usa datos ficticios y consulta límites, pruebas y requisitos del módulo antes de cualquier uso real.</p><div class="actions"><a class="primary" href="/lab/orbita/index.html">Abrir demostración</a><a class="secondary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/proyectos/orbita.md">Fuente Markdown en GitHub</a></div></header>
+<div class="doc-layout"><aside class="doc-toc" aria-label="Contenido de la guía"><h2>En esta guía</h2><ol><li class="toc-level-2"><a href="#1-problema">1. Problema</a></li><li class="toc-level-2"><a href="#2-arquitectura">2. Arquitectura</a></li><li class="toc-level-2"><a href="#3-puesta-en-marcha-y-plan-general">3. Puesta en marcha y plan general</a></li><li class="toc-level-2"><a href="#4-panel-%C3%B3rdenes-comerciales--plan-de-entrega">4. Panel «Órdenes comerciales · plan de entrega»</a></li><li class="toc-level-2"><a href="#5-contratos-y-l%C3%ADmites">5. Contratos y límites</a></li><li class="toc-level-2"><a href="#6-pruebas-y-recuperaci%C3%B3n">6. Pruebas y recuperación</a></li><li class="toc-level-2"><a href="#7-escalado">7. Escalado</a></li></ol></aside>
+<article aria-label="Guía técnica de Órbita" class="doc-article"><p><strong>Guía independiente · V6 · laboratorio sintético.</strong> <a href="https://portfolio-fullstack-ia.vercel.app/lab/orbita/index.html">Abrir Órbita</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/tree/main/frontend_projects/01-crm-ventas-ia/public/lab/orbita">Código</a>.</p>
+<h2 id="1-problema">1. Problema</h2>
+<p>Una empresa necesita coordinar tareas dependientes, responsables y fecha de entrega sin prometer que un pedido está listo cuando faltan pasos. Órbita contiene dos escenarios separados: planificador general (ruta crítica/holgura y carga) y panel de órdenes comerciales derivadas del CRM. Muestra conflictos para que un planificador los resuelva; no hace turnos automáticos, envía encargos, confirma despacho ni registra cobros. Evaluar, con usuarios reales autorizados, replanificaciones por cruce, pedidos listos dentro de fecha y tiempos de coordinación.</p>
+<h2 id="2-arquitectura">2. Arquitectura</h2>
+<p>Módulos ES independientes del DOM: <code>engine.mjs</code> calcula ruta crítica mediante dependencias y recursos; <code>calendar.mjs</code> aplica días laborales y fechas excluidas por usuario; <code>app.mjs</code> gestiona escenario general. <code>work-orders.mjs</code> valida y construye plan comercial y <code>work-panel.mjs</code> lo presenta. El escenario general admite hasta 80 tareas; el panel comercial hasta nueve pedidos de la misma fecha, tres tareas por orden, calendario lunes–viernes y confirmación individual. Usa localStorage, con comprobación de revisión entre pestañas; el panel comercial tiene clave <code>orbita-work-orders-v1</code> independiente. Respaldo JSON y CSV general; no hay base central, firmas, autenticación ni calendarios nacionales importados.</p>
+<h2 id="3-puesta-en-marcha-y-plan-general">3. Puesta en marcha y plan general</h2>
+<p>Desde la raíz:</p>
+<pre class="sh"><code>cd frontend_projects/01-crm-ventas-ia
+npm ci
+npm run dev -- --hostname 127.0.0.1</code></pre>
+<p>Abrir <span>http://127.0.0.1:3000/lab/orbita/index.html</span>.</p>
+<ol type="1">
+<li>Usar muestra inicial. Cambiar responsable de <strong>Adecuar la red</strong>, que comparte Mario con otra tarea; observar dos conflictos pasar a cero en el escenario original.</li>
+<li>Editar duración de actividad crítica, <strong>Guardar cambios</strong>, comparar fecha final y holgura. Definir días de trabajo lunes–viernes, añadir fecha no laborable dentro del proyecto: fechas se actualizan sin inventar festivos.</li>
+<li>Agregar dependencia circular o inexistente: no aceptar plan inválido. Cambiar una actividad, <strong>Deshacer</strong>: comparar estado anterior.</li>
+<li>Descargar <strong>Plan JSON</strong> y <strong>Cronograma CSV</strong>. Probar <strong>Importar plan JSON</strong> en perfil separado; revisar confirmación, calendario y persistencia al recargar. <strong>Nuevo plan</strong> sustituye escenario, guardar antes.</li>
+</ol>
+<h2 id="4-panel-órdenes-comerciales--plan-de-entrega">4. Panel «Órdenes comerciales · plan de entrega»</h2>
+<ol type="1">
+<li>En <a href="crm.html">CRM</a> crear 3 órdenes ficticias con aceptación 2027-01-04 y entrega 2027-01-08, etiquetadas Demo parada A/B/C, unidades 2/3/2. V5 usa lat/lon ficticias 6.200/-75.500, 6.201/-75.501, 6.202/-75.502, ventanas 09:00–10:00, 09:30–11:00 y 12:00–13:00, servicios 10/15/20 minutos. Exportar las tres.</li>
+<li>En <strong>Paquete CRM JSON</strong>, elegir JSON v1 work-orders/source crm. Ver previsualización de nuevas/repetidas, IDs, fechas, destinos y unidades; <strong>Confirmar importación</strong> inicia 9 tareas, ninguna completada. Importar duplicado idéntico no altera confirmaciones; contradicción de ID, etiqueta o fecha se rechaza. Límite 500 KB del panel.</li>
+<li>En cada tarea asignar un responsable ficticio distinto y duración 1 día; pulsar <strong>Aplicar</strong> y confirmar. Repetir asignaciones cruzadas primero para observar conflicto, corregir antes de avanzar. El inicio se define lunes–viernes mediante <strong>Aplicar inicio</strong>. Editar fecha/responsable/duración invalida cumplimiento previo.</li>
+<li>Confirmar <strong>realizada</strong> cada tarea respetando predecesoras, revisar fecha y conflictos. Luego <strong>Confirmar lista</strong> en cada pedido; no permite orden con falta de tareas, cruces o incumplimiento de plazo. Elegir <strong>Incluir en salida</strong> y <strong>Exportar paquete de entregas listas</strong>. Seleccionar 2 primeras (5 unidades) y tercera (2) por separado para Ruta; no se ejecuta entrega.</li>
+<li><strong>Guardar respaldo JSON</strong> y <strong>Restaurar respaldo</strong> validan todo el plan; <strong>Nuevo lote</strong> requiere confirmación. No mezclar el respaldo del plan general con el panel comercial.</li>
+</ol>
+<p>El fixture V5 valida 3 órdenes → 9 tareas → 7 unidades (dos paquetes 5+2). Si todo va en un único envío con capacidad 5, Ruta debe declarar infactible. No es una medición de operación real.</p>
+<h2 id="5-contratos-y-límites">5. Contratos y límites</h2>
+<p>Entrada: IDs work:quoteId y stop:quoteId, etiqueta sintética, fecha aceptación/entrega (2000–2099), lat/lon, unidades, ventana HH:mm y tiempo servicio. Una selección de 1–9 órdenes para una misma entrega; todas válidas y sin datos personales. El panel crea tareas y dependencias, determina fechas de trabajo y detecta conflicto de recursos; exige cumplimiento de tareas y revisión de cada pedido antes de exportar. Salida: envelope v1 dispatch-ready/source orbita con id=dispatch:quoteId, workOrderId=work:quoteId, stopId, stopName, lat/lon, date, windowStart/windowEnd, serviceMinutes, units; no incluye dato de contacto, precio ni comprobación de cobro. Exporta sólo seleccionadas confirmadas; no contiene evidencia autenticada de ejecución física.</p>
+<p>Fuentes: <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/orbita/engine.mjs">motor</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/orbita/calendar.mjs">calendario</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/orbita/work-orders.mjs">órdenes</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/orbita/work-panel.mjs">panel</a>.</p>
+<h2 id="6-pruebas-y-recuperación">6. Pruebas y recuperación</h2>
+<p>Desde directorio CRM:</p>
+<pre class="sh"><code>node --test tests/schedule.test.mjs tests/orbita-holidays.test.mjs tests/orbita-work-orders.test.mjs tests/v5-vertical.test.mjs</code></pre>
+<p>Comprueba grafo válido, holgura y calendario, tareas cruzadas, orden de realización, modificaciones que invalidan confirmaciones, deduplicación y salida sólo de órdenes listas. El recorrido manual requiere corroborar cada control en navegador; fixtures no certifican entrega.</p>
+<ul>
+<li>Si otra pestaña cambió el plan, recarga; no sobreescribir. Si respaldo local no válido, descarga original antes de restaurar o iniciar un nuevo lote; no borres almacenamiento a ciegas.</li>
+<li>Si no deja completar, revisar predecesoras, plazo y responsable (no simular realizado para saltarse un bloqueo). Si otra fecha, nuevo lote; exportar el anterior primero.</li>
+<li>Si están confirmadas pero cambias una tarea, validar nuevamente toda ejecución: se eliminan marcas para no conservar cumplimiento obsoleto.</li>
+</ul>
+<h2 id="7-escalado">7. Escalado</h2>
+<p>Antes de trabajo real, calendario de turnos/feriados por sede, identidades y permisos, dependencias revisadas, registro de eventos autenticado, persistencia transaccional, restricciones de capacidad de recursos y sincronización con el cliente. No prometer programación automática de personal: el cálculo de ruta crítica no resuelve por sí solo optimización de plantillas.</p>
+<p><strong>Capacidades demostradas:</strong> ingeniería de algoritmos/grafos, gestión de calendario y restricciones, UI operativa, contratos JSON, recuperación, QA y revisión humana. <a href="ruta.html">Continuar a Ruta</a>.</p>
+</article></div>
+<section class="info"><h2>Explora más documentación</h2><div class="actions"><a class="primary" href="./index.html">Todos los proyectos</a><a class="secondary" href="./ruta.html">Ruta</a><a class="secondary" href="../operaciones/index.html">Casos conectados</a></div></section></main>
+<footer><span>Daniel Losada · Documentación de prototipos técnicos</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="../operaciones/index.html">Guía de casos</a></nav></footer>
+</body>
+</html>

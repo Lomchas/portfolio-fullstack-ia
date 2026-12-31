@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="description" content="Reposición y presupuesto de compra">
+<meta name="source-sha256" content="3f959c3feee23e643dabd18021ded371385d244c3f093528122622d7133bc7a5">
+<title>Abasto · Documentación Daniel Losada</title>
+<link rel="stylesheet" href="../operaciones/styles.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<header class="top"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Centro de documentación</small></span></a>
+<nav aria-label="Navegación principal"><a href="./index.html">Documentación</a><a href="../operaciones/index.html">Casos conectados</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></header>
+<main id="contenido">
+<nav class="breadcrumb" aria-label="Ruta de navegación"><a href="./index.html">Documentación</a> <span aria-hidden="true">/</span> <a href="./index.html#recepción">Recepción</a> <span aria-hidden="true">/</span> <span aria-current="page">Abasto</span></nav>
+<header class="docs-hero project-hero"><p class="eyebrow">Aplicación · GUÍA INDEPENDIENTE</p><h1>Abasto · Reposición por cobertura y presupuesto</h1><p>Reposición y presupuesto de compra.</p><p class="small">Usa datos ficticios y consulta límites, pruebas y requisitos del módulo antes de cualquier uso real.</p><div class="actions"><a class="primary" href="/lab/abasto/index.html">Abrir demostración</a><a class="secondary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/proyectos/abasto.md">Fuente Markdown en GitHub</a></div></header>
+<div class="doc-layout"><aside class="doc-toc" aria-label="Contenido de la guía"><h2>En esta guía</h2><ol><li class="toc-level-2"><a href="#1-problema-empresarial-y-soluci%C3%B3n">1. Problema empresarial y solución</a></li><li class="toc-level-2"><a href="#2-ejecutar">2. Ejecutar</a></li><li class="toc-level-2"><a href="#3-recorrido-reproducible-sku-faltante-3">3. Recorrido reproducible (SKU faltante: 3)</a></li><li class="toc-level-2"><a href="#4-algoritmo-componentes-y-contratos">4. Algoritmo, componentes y contratos</a></li><li class="toc-level-2"><a href="#5-pruebas-controles-y-fallos">5. Pruebas, controles y fallos</a></li><li class="toc-level-2"><a href="#6-competencias-y-camino-empresarial">6. Competencias y camino empresarial</a></li></ol></aside>
+<article aria-label="Guía técnica de Abasto" class="doc-article"><p><strong>Tipo:</strong> Automatización Node.js y web · <strong>Versión documentada:</strong> suite V6 · <strong>Estado:</strong> planificación de compras, no orden de compra.</p>
+<p><a href="https://portfolio-fullstack-ia.vercel.app/lab/abasto/index.html">Demo Abasto</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/tree/main/frontend_projects/01-crm-ventas-ia/public/lab/abasto">Código fuente</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/CASOS.md">Guion de aceptación</a></p>
+<h2 id="1-problema-empresarial-y-solución">1. Problema empresarial y solución</h2>
+<p>Un comprador revisa existencias, tránsito, ventas recientes y varias listas a mano. Sin límite de presupuesto puede pedir más de lo posible o ignorar qué referencias quedan sin cobertura. Abasto calcula una sugerencia por proveedor y empaque, permite validar precios y presupuesto, y reporta cobertura para todas las referencias (incluidas las no financiadas). Recibe necesidades de Norte en escenario independiente; ninguna acción compra ni altera stock.</p>
+<p><strong>Usuario:</strong> responsable de compras/reposición. <strong>Entradas:</strong> SKU, proveedor, stock, unidades en tránsito, plazo en días, tamaño del empaque y ventas de siete días de antigua a reciente, precio unitario COP y presupuesto cuando se desea simulación económica. <strong>Salidas:</strong> sugerencias, costos, CSV por proveedor/revisión consolidada, JSON de sesión y escenario residual aislado.</p>
+<h2 id="2-ejecutar">2. Ejecutar</h2>
+<p>Con Node.js 24/npm desde raíz del repo:</p>
+<pre class="sh"><code>cd frontend_projects/01-crm-ventas-ia
+npm ci
+npm run build
+npm start -- --hostname 127.0.0.1 --port 3000</code></pre>
+<p>Abre <span>http://127.0.0.1:3000/lab/abasto/index.html</span> o demo pública. No hacen falta credenciales. Para uso por lotes sin interfaz:</p>
+<pre class="sh"><code>node scripts/batch.mjs abasto entrada.csv propuesta.csv 2
+node scripts/batch.mjs abasto entrada-con-precios.csv propuesta.csv 2 --budget 1200000</code></pre>
+<p>El número final representa días de reserva 0–14, presupuesto en pesos enteros. Segunda forma exige columna final precio. El recibo en stdout informa métricas, cotización, saldo, líneas, referencias con pendiente y SHA-256 entrada/salida. Una entrada inválida no sustituye la salida anterior. No hay proceso programado activo.</p>
+<h2 id="3-recorrido-reproducible-sku-faltante-3">3. Recorrido reproducible (SKU faltante: 3)</h2>
+<p>En «Formato y origen de los datos» → Editar datos de entrada, pega el siguiente CSV UTF-8, punto y coma, sin comillas:</p>
+<pre class="csv"><code>sku;proveedor;stock;transito;plazo;empaque;ventas7d;precio
+77001;Ficticio;27;0;3;2;10,10,10,10,10,10,10;100</code></pre>
+<ol type="1">
+<li>Establece Días de reserva=0, <strong>Procesar lote</strong>. Venta ponderada=10 por día; objetivo=30; saldo más tránsito=27; faltante=3, cuatro unidades sugeridas (dos empaques).</li>
+<li>Precio unitario COP 100; <strong>Presupuesto disponible · COP</strong> = 200. La sugerencia inicial de cuatro unidades vale 400. Pulsa <strong>Priorizar por cobertura</strong>. Compra propuesta 1 paquete × 2 unidades, total 200, saldo proyectado 29, brecha 1. Verifica cobertura consolidada y descargas. Si seleccionas dos paquetes sin aumentar el presupuesto, debe bloquear la exportación por exceso. Con 400 y dos empaques: 31 proyectadas y brecha 0.</li>
+<li>Guarda <strong>Guardar sesión JSON</strong>, recarga y <strong>Retomar sesión JSON</strong>. Revisa reserva, precios, paquetes y presupuesto. La información sigue siendo la fotografía de captura, no stock en vivo.</li>
+<li>En caso <a href="conteo.html">Conteo</a> → <a href="norte.html">Norte</a>, importa archivo Norte en <strong>Paquete Norte JSON</strong> una vez procesado el lote. Pulsa <strong>Guardar revisión</strong> tras comprobar sede, SKU, revisión, proveedor y tamaño de empaque. Elige <strong>Paquete individual para escenario</strong>; <strong>Calcular escenario separado</strong>. Con necesidad residual 3 y presupuesto 200, da 2 propuestas y brecha 1 (400, 4 unidades, brecha 0). <strong>Exportar escenario CSV</strong> mantiene escenario separado del plan normal: no sumar ambos ni descontar tránsito dos veces.</li>
+<li>Reenvía un mismo lote: no debe duplicar revisión idéntica; los IDs contradictorios invalidan el paquete. Si hay dos revisiones guardadas, elige una sola; sedes diferentes del mismo SKU se consolidan solo dentro del paquete seleccionado. Si SKU no coincide exactamente, revisa producto manualmente antes de comprar.</li>
+</ol>
+<h2 id="4-algoritmo-componentes-y-contratos">4. Algoritmo, componentes y contratos</h2>
+<pre class="text"><code>CSV → validar, deduplicar → media ponderada de 7 días
+ → objetivo por plazo+reserva → déficit → redondeo a empaque
+ → precio y presupuesto → priorizar por cobertura → reporte completo
+ ← Norte: escenario residual separado por revisión</code></pre>
+<ul>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/abasto/engine.mjs">engine.mjs</a>: media diaria d=Σ(i×venta_i)/28, i=1..7 (antigua→reciente), objetivo=ceil(d×(plazo+reserva)), sugerencia=ceil(max(0,objetivo−stock−tránsito)/empaque)×empaque. Plazo ≤365 días, empaque positivo y siete ventas enteras. Asume llegada puntual del tránsito.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/abasto/budget.mjs">budget.mjs</a>: precio unitario entero positivo, paquetes enteros no negativos y presupuesto entero seguro. Optimización ordena por menor días de cobertura (stock+tránsito sobre media diaria), luego SKU, toma hasta cantidad sugerida y presupuesto restante. El reporte muestra objetivo, saldo + tránsito, unidades propuestas, saldo proyectado, brecha=max(0,objetivo−saldo proyectado), costo. Es heurística de prioridad, no mochila óptima global ni modelo de demanda estadística.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/abasto/receive.mjs">receive.mjs</a>: importa sobre <code>replenishment-needs</code> v1 originado en norte; cada necesidad <code>id,siteId,sku,product,units,demand,stock,revision</code>. Valida versión/IDs, revisiones, duplicados y SKU. El escenario residual prioriza mayor necesidad, usa precio y empaque, agrupa por SKU dentro de una revisión, muestra faltas sin coincidencia y brechas; no muta el lote de Abasto. Archivo receptor máx. 500 KB.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/abasto/app.mjs">app.mjs</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/pipeline.mjs">pipeline.mjs</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/session.mjs">session.mjs</a> gestionan vista previa, edición, filtros, descarga, sesión versionada validable. CSV compartido <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/batch.mjs">batch.mjs</a> limita 2.000 filas o 500 KB.</li>
+</ul>
+<h2 id="5-pruebas-controles-y-fallos">5. Pruebas, controles y fallos</h2>
+<p>Desde el CRM:</p>
+<pre class="sh"><code>node --test tests/batch.test.mjs tests/cli.test.mjs tests/automation-session.test.mjs tests/automation-handoff.test.mjs tests/automation-envelope.test.mjs tests/v3-vertical.test.mjs</code></pre>
+<p>El caso V3 afirma matemática 30→27, dos unidades por 200 y brecha 1; cuatro por 400 y brecha 0; no modifica entradas, confirma duplicados y bloquea conflictos. Los tests prueban validación, cotización, continuidad y resumen con hashes; CLI requiere directorio escribible. El gate integrado está en <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/QA_RELEASE.md">QA</a>.</p>
+<ul>
+<li>Si descarga bloqueada, confirma precio de <strong>todas</strong> las referencias y revisa presupuesto/paquetes, sin modificar costos para forzar una compra. Si faltan siete ventas, corrige fuente. Si no coincide SKU, comprueba catálogo y revisión, no sustituyas nombres manualmente en el paquete.</li>
+<li>Archivos contienen precios/ventas/proveedores; limita a usuarios autorizados. Sesión JSON privada sin cifrar. No hay identidad real, orden, pago, sincronización ni stock en tiempo real. El costo cubre mercancía: no impuestos/fletes, caducidad, disponibilidad, retrasos, estacionalidad o MOQ especiales; revisar precio y stock reales antes de decidir.</li>
+</ul>
+<h2 id="6-competencias-y-camino-empresarial">6. Competencias y camino empresarial</h2>
+<p>Demuestra cálculo reproducible, automatización de lotes, aritmética de inventario/presupuesto, reglas de negocio, reportes auditables, validación y separación de escenarios. Para piloto: exportaciones autorizadas del sistema fuente, historial más largo y error de pronóstico, restricciones de proveedor/flete, aprobaciones y control de compras integrado con ERP, auditoría por roles. Medir faltantes, inventario excedente, tiempo de compra y cobertura real antes/después; no prometer ahorro o disponibilidad.</p>
+</article></div>
+<section class="info"><h2>Explora más documentación</h2><div class="actions"><a class="primary" href="./index.html">Todos los proyectos</a><a class="secondary" href="./campo.html">Campo</a><a class="secondary" href="./guardia.html">Guardia</a><a class="secondary" href="./conteo.html">Conteo</a><a class="secondary" href="./norte.html">Norte</a><a class="secondary" href="../operaciones/index.html">Casos conectados</a></div></section></main>
+<footer><span>Daniel Losada · Documentación de prototipos técnicos</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="../operaciones/index.html">Guía de casos</a></nav></footer>
+</body>
+</html>

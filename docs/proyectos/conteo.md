@@ -52,7 +52,7 @@ Desde CRM:
 ```sh
 node --test tests/mobile-backup.test.mjs tests/mobile-concurrency.test.mjs tests/mobile-handoff.test.mjs tests/v3-vertical.test.mjs
 ```
-La prueba vertical verifica 30→27, ID estable, no mutación del productor, ajuste explícito, conflicto y repetición en Norte. Verificación manual adicional: recuento del fixture inicial 77001=15, 77002=12, 77003=24; al recontar 77001 a 16 la diferencia se elimina. Abre dos pestañas y registra desde A; intenta escribir o restaurar desde B con historial antiguo, debe recuperar y solicitar revisión. Después prueba offline en teléfono físico; la disponibilidad real Safari/Android y lector no se certifican por tests de contrato. [QA del release](../QA_RELEASE.md).
+La prueba vertical verifica 30→27, ID estable, no mutación del productor, ajuste explícito, conflicto y repetición en Norte. Verificación manual adicional: recuento del fixture inicial 77001=15, 77002=12, 77003=24; al recontar 77001 a 16 la diferencia se elimina. Abre dos pestañas y registra desde A; intenta escribir desde B con historial antiguo; debe recuperar y solicitar revisión. Para restaurar, la UI lee el estado vigente y confirma la cantidad que va a sustituir: solo un cambio concurrente posterior a esa lectura bloquea la transacción. Después prueba offline en teléfono físico; la disponibilidad real Safari/Android y lector no se certifican por tests de contrato. [QA del release](../QA_RELEASE.md).
 
 **Fallos:** código desconocido → revisar catálogo; no permite sustituirlo → terminar/cerrar conteo primero; empate de marcas temporales o sede inconsistente en copia → no editar ni borrar silenciosamente: conserva original y reconcilia con responsable; cámara no disponible → usa teclado.
 

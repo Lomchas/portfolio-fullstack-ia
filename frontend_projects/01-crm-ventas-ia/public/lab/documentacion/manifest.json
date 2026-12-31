@@ -1,0 +1,112 @@
+[
+  {
+    "slug": "campo",
+    "name": "Campo",
+    "description": "Inspección y recepción",
+    "group": "Recepción",
+    "route": "/lab/campo/index.html",
+    "status": "Aplicación",
+    "source": "docs/proyectos/campo.md",
+    "sha256": "ec87711451561d5f249904846e44b097567652a2a4a7a21a6b9f3bad56d89074"
+  },
+  {
+    "slug": "guardia",
+    "name": "Guardia",
+    "description": "Incidencias y entrega de turno",
+    "group": "Recepción",
+    "route": "/lab/guardia/index.html",
+    "status": "Aplicación",
+    "source": "docs/proyectos/guardia.md",
+    "sha256": "2eada057f1342867639a15f518a4c04e423f323672deae5dcd9100638db85684"
+  },
+  {
+    "slug": "conteo",
+    "name": "Conteo",
+    "description": "Inventario físico y diferencias",
+    "group": "Recepción",
+    "route": "/lab/conteo/index.html",
+    "status": "Aplicación",
+    "source": "docs/proyectos/conteo.md",
+    "sha256": "e034afb36668a604dfe2d4d39eff02958a3f72a8f3856c05e5fe33d2f9011db6"
+  },
+  {
+    "slug": "norte",
+    "name": "Norte",
+    "description": "Redistribución y ajuste de inventario",
+    "group": "Recepción",
+    "route": "/lab/norte/index.html",
+    "status": "Aplicación",
+    "source": "docs/proyectos/norte.md",
+    "sha256": "9cc8fa9fe59acfc97dc29283d9de0fc032b177c75f23aa179ec539857bc7f20f"
+  },
+  {
+    "slug": "abasto",
+    "name": "Abasto",
+    "description": "Reposición y presupuesto de compra",
+    "group": "Recepción",
+    "route": "/lab/abasto/index.html",
+    "status": "Aplicación",
+    "source": "docs/proyectos/abasto.md",
+    "sha256": "3f959c3feee23e643dabd18021ded371385d244c3f093528122622d7133bc7a5"
+  },
+  {
+    "slug": "crm",
+    "name": "CRM",
+    "description": "Ventas, cotizaciones y órdenes",
+    "group": "Venta",
+    "route": "/",
+    "status": "Aplicación",
+    "source": "docs/proyectos/crm.md",
+    "sha256": "32cc437f7f89bc68bfd4e63da2718b81febbfa48c0521c9c1e3f83164b2d9e8f"
+  },
+  {
+    "slug": "reconix",
+    "name": "Reconix",
+    "description": "Conciliación y revisión de obligaciones",
+    "group": "Venta",
+    "route": "/lab/reconix/index.html",
+    "status": "Aplicación",
+    "source": "docs/proyectos/reconix.md",
+    "sha256": "974bda1b29a80e76bd71a45b571be5343b8a82e85fe3ac96869c2c90d095f470"
+  },
+  {
+    "slug": "caja",
+    "name": "Caja",
+    "description": "Resumen de revisión de cobros",
+    "group": "Venta",
+    "route": "/lab/reconix/index.html",
+    "status": "Módulo de Reconix",
+    "source": "docs/proyectos/caja.md",
+    "sha256": "74c5343d497e1f48d57e67a1e6c8da1caa79e8f0994e13600462e0f2ece65ad1"
+  },
+  {
+    "slug": "orbita",
+    "name": "Órbita",
+    "description": "Planificación y preparación de pedidos",
+    "group": "Despacho",
+    "route": "/lab/orbita/index.html",
+    "status": "Aplicación",
+    "source": "docs/proyectos/orbita.md",
+    "sha256": "4352738c39f61c8673f19773a7af0f4bf69327184178caa275614c9f095935e6"
+  },
+  {
+    "slug": "ruta",
+    "name": "Ruta",
+    "description": "Optimización de recorridos y capacidad",
+    "group": "Despacho",
+    "route": "/lab/ruta/index.html",
+    "status": "Aplicación",
+    "source": "docs/proyectos/ruta.md",
+    "sha256": "4285bf9b004d6bcd649d0e97ab634535c85ae1a647fdbd46734248775b75a2a7"
+  },
+  {
+    "slug": "piloto-empresarial",
+    "name": "Piloto empresarial",
+    "description": "Incidencias, inventario y autorización por rol",
+    "group": "Piloto",
+    "route": null,
+    "status": "Solo local",
+    "source": "docs/proyectos/piloto-empresarial.md",
+    "sha256": "9b4eb43829c8578d1177dd79b15298fcbc340bf6b30f5d52a57c352b62cdedf7"
+  }
+]

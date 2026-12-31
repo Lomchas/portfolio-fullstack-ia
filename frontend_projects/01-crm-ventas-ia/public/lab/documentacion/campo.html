@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="description" content="Inspección y recepción">
+<meta name="source-sha256" content="ec87711451561d5f249904846e44b097567652a2a4a7a21a6b9f3bad56d89074">
+<title>Campo · Documentación Daniel Losada</title>
+<link rel="stylesheet" href="../operaciones/styles.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<header class="top"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Centro de documentación</small></span></a>
+<nav aria-label="Navegación principal"><a href="./index.html">Documentación</a><a href="../operaciones/index.html">Casos conectados</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></header>
+<main id="contenido">
+<nav class="breadcrumb" aria-label="Ruta de navegación"><a href="./index.html">Documentación</a> <span aria-hidden="true">/</span> <a href="./index.html#recepción">Recepción</a> <span aria-hidden="true">/</span> <span aria-current="page">Campo</span></nav>
+<header class="docs-hero project-hero"><p class="eyebrow">Aplicación · GUÍA INDEPENDIENTE</p><h1>Campo · Inspección de recepción y evidencia offline</h1><p>Inspección y recepción.</p><p class="small">Usa datos ficticios y consulta límites, pruebas y requisitos del módulo antes de cualquier uso real.</p><div class="actions"><a class="primary" href="/lab/campo/index.html">Abrir demostración</a><a class="secondary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/proyectos/campo.md">Fuente Markdown en GitHub</a></div></header>
+<div class="doc-layout"><aside class="doc-toc" aria-label="Contenido de la guía"><h2>En esta guía</h2><ol><li class="toc-level-2"><a href="#1-problema-empresarial-y-propuesta-de-valor">1. Problema empresarial y propuesta de valor</a></li><li class="toc-level-2"><a href="#2-ejecutar-y-usar">2. Ejecutar y usar</a></li><li class="toc-level-2"><a href="#3-ensayo-de-principio-a-fin-recepci%C3%B3n-ficticia">3. Ensayo de principio a fin (recepción ficticia)</a></li><li class="toc-level-2"><a href="#4-arquitectura-y-contratos">4. Arquitectura y contratos</a></li><li class="toc-level-2"><a href="#5-seguridad-recuperaci%C3%B3n-y-verificaci%C3%B3n">5. Seguridad, recuperación y verificación</a></li><li class="toc-level-2"><a href="#6-qu%C3%A9-demuestra-y-c%C3%B3mo-escalar">6. Qué demuestra y cómo escalar</a></li></ol></aside>
+<article aria-label="Guía técnica de Campo" class="doc-article"><p><strong>Tipo:</strong> PWA móvil · <strong>Versión documentada:</strong> suite V6 · <strong>Estado:</strong> demostración funcional con datos ficticios.</p>
+<p><a href="https://portfolio-fullstack-ia.vercel.app/lab/campo/index.html">Demo Campo</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/tree/main/frontend_projects/01-crm-ventas-ia/public/lab/campo">Código fuente</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/CASOS.md">Recorrido integrado</a></p>
+<h2 id="1-problema-empresarial-y-propuesta-de-valor">1. Problema empresarial y propuesta de valor</h2>
+<p>Un auxiliar recibe lotes y detecta daños, pero las evidencias quedan repartidas entre fotos, chats y papel. El jefe de calidad necesita saber qué se recibió, qué se aisló, quién lleva la corrección y si se comprobó realmente. Campo convierte la recepción en un registro estructurado, incluso si el muelle pierde conexión. Sirve como ejemplo para distribución, bodegas y control de calidad. No certifica la calidad física ni hace detección visual automática.</p>
+<p><strong>Actor:</strong> receptor/inspector; responsable de la corrección; verificador (nombres declarados, no identidad autenticada). <strong>Entradas:</strong> sede, lote, responsable, cinco controles, observación, acción, asignado, prioridad y fotografía opcional. <strong>Salidas:</strong> inspección local, evidencia, historial, CSV o impresión/PDF, respaldo privado y paquete mínimo para Guardia.</p>
+<h2 id="2-ejecutar-y-usar">2. Ejecutar y usar</h2>
+<p>Para abrir desde un checkout de este repositorio (Node.js 24 y npm, sin tokens ni API de pago):</p>
+<pre class="sh"><code>cd frontend_projects/01-crm-ventas-ia
+npm ci
+npm run build
+npm start -- --hostname 127.0.0.1 --port 3000</code></pre>
+<p>Abre <span>http://127.0.0.1:3000/lab/campo/index.html</span>. También puedes usar la demo HTTPS de arriba con datos inventados. Espera el indicador offline y utiliza «Añadir a pantalla de inicio» si tu navegador lo admite. La cámara/instalación depende del navegador; no se requiere fotografía para usar el flujo.</p>
+<h2 id="3-ensayo-de-principio-a-fin-recepción-ficticia">3. Ensayo de principio a fin (recepción ficticia)</h2>
+<ol type="1">
+<li>Registra Sede o muelle: Bodega norte; Lote o referencia: LOT-QA-30; Responsable: Inspector ficticio.</li>
+<li>En Identificación del lote, Integridad del empaque, Sellado, Etiqueta legible y Cantidad recibida elige un estado (Conforme, Hallazgo, No aplica). Marca Hallazgo únicamente en Sellado.</li>
+<li>Observaciones: «Recibidas 30 unidades; tres con sello roto, separadas». Acción correctiva: «Aislar 3 unidades». Asignada a: Responsable ficticio. Prioridad: Alta. Puedes añadir una foto de prueba sin personas.</li>
+<li>Pulsa <strong>Guardar inspección</strong>. Comprueba un hallazgo abierto. El filtro <strong>Solo abiertos</strong> ayuda a localizarlo. Abre <strong>JSON v1 para Guardia</strong> antes de cerrarlo y conserva el archivo. En <a href="guardia.html">Guardia</a>, usa «Paquete Campo JSON» y confirma «Agregar casos revisados». Solo comparte la clasificación, no la fotografía.</li>
+<li>Simula el reemplazo y abre <strong>Verificar y cerrar</strong>. Escribe Quién verifica: Verificador ficticio; Resultado: «Empaques reemplazados y comprobados»; pulsa <strong>Registrar cierre</strong>. Debe desaparecer del filtro de abiertos y conservar la verificación en historial. Una observación insuficiente no permite cerrar.</li>
+<li>Abre <strong>Respaldo completo (JSON)</strong> y <strong>Descargar respaldo</strong>. En otro perfil de prueba elige Restaurar respaldo, <strong>Validar y restaurar</strong> y confirma sustitución. Debe verse el historial y la miniatura si la añadiste. Guarda el original antes de cualquier restauración. Evita mezclar perfiles con datos reales.</li>
+</ol>
+<p><strong>Resultado esperado:</strong> una recepción, un hallazgo, una entrega ID-only al turno y una verificación local. El resultado de la exportación depende de la hora del equipo; a los 90 minutos con prioridad alta y plazo de 60, Guardia devuelve 30 minutos de retraso. El cierre de Campo no se transmite por sí solo a Guardia.</p>
+<h2 id="4-arquitectura-y-contratos">4. Arquitectura y contratos</h2>
+<pre class="text"><code>Formulario → validación → inspección / hallazgo → IndexedDB dl-campo
+                              └─ Verificar corrección → fecha + revisor + prueba
+           ├─ exportación CSV / PDF / respaldo JSON (privado)
+           └─ mobile-handoff → incidents v1 → revisión manual Guardia</code></pre>
+<ul>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/campo/app.mjs">app.mjs</a>: formulario, métricas, registro, búsqueda, eliminación confirmada, impresión y exportación.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/offline.mjs">offline.mjs</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/campo/sw.js">sw.js</a> y <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/campo/manifest.webmanifest">manifest</a>: IndexedDB por aplicación, caché de recursos, foto comprimida con canvas JPEG (archivo fuente hasta 12 MB, lado largo máximo 960 px, calidad 0,75). Cerrar las ventanas antiguas para activar la nueva versión.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/mobile-backup.mjs">mobile-backup.mjs</a>: valida estructura, identificadores únicos, prioridad, fecha, evidencia y cierre; restaura historial en una transacción. Límite 32 MiB/10.000 registros, sujeto a cuota del navegador.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/mobile-handoff.mjs">mobile-handoff.mjs</a>: sobre versionado <code>schemaVersion:1, kind:"incidents", source:"campo"</code>; registros <code>id,type,priority,ageMinutes,team</code>. ID UUID, edad entera no negativa, tipo calidad y equipo Calidad. Incluye abiertos únicamente. No lleva sede, lote, nombre, acción, observación o foto.</li>
+<li>El registro local guarda <code>id,created,site,lot,owner,values,failed,notes,action,assignee,priority,image</code>; al verificar añade <code>closed:{reviewer,proof,date}</code>. Son evidencias declaradas, no auditoría resistente a administradores.</li>
+</ul>
+<h2 id="5-seguridad-recuperación-y-verificación">5. Seguridad, recuperación y verificación</h2>
+<p>No hay servidor de identidades ni sincronización multidispositivo. La comparación del estado leído con el actual dentro de la transacción IndexedDB impide sobrescribir silenciosamente cambios de otra pestaña; si aparece conflicto, refresca, revisa y repite manualmente. El respaldo no se cifra. Nunca publiques archivos con fotos/nombres de un proveedor. El <strong>Exportar CSV</strong> general y PDF contienen más detalle que el paquete Guardia; revisa el destino.</p>
+<p>Desde la carpeta CRM:</p>
+<pre class="sh"><code>node --test tests/mobile-backup.test.mjs tests/mobile-concurrency.test.mjs tests/mobile-handoff.test.mjs tests/v3-vertical.test.mjs</code></pre>
+<p>La prueba vertical fija 90 minutos, verifica un solo ID y ausencia de los campos privados, reenvío sin duplicados y cambio legítimo de antigüedad. Las pruebas de concurrencia simulan el almacenamiento; no acreditan ejecución física iOS/Android. Para QA manual: precarga, recarga con red deshabilitada, guarda un registro sintético y verifica respaldo/restore; abre dos pestañas, cierra en A y trata de actuar desde B sin recargar. La operación obsoleta debe fallar. En caso de fallo de cámara usa foto local u omítela; ante cuota o base inválida conserva respaldo, no borres datos del sitio. El gate V6 y sus límites se documentan en <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/QA_RELEASE.md">QA</a>.</p>
+<h2 id="6-qué-demuestra-y-cómo-escalar">6. Qué demuestra y cómo escalar</h2>
+<p>Demuestra captura responsive/PWA, minimización de datos, diseño de contratos JSON, validación, persistencia, transacciones y recuperación, integración por archivos y tratamiento de fallos. Para un piloto comercial: permisos por sede, identificación de usuarios, política de custodia/retención de fotografías, sincronización con conflictos explícitos y métricas de tiempo de recepción y hallazgos resueltos medidas contra una línea base. El <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/enterprise_platform/README.md">piloto Python/SQLite</a> es una vertical local independiente; no recibe fotos ni las colas de esta PWA.</p>
+</article></div>
+<section class="info"><h2>Explora más documentación</h2><div class="actions"><a class="primary" href="./index.html">Todos los proyectos</a><a class="secondary" href="./guardia.html">Guardia</a><a class="secondary" href="./conteo.html">Conteo</a><a class="secondary" href="./norte.html">Norte</a><a class="secondary" href="./abasto.html">Abasto</a><a class="secondary" href="../operaciones/index.html">Casos conectados</a></div></section></main>
+<footer><span>Daniel Losada · Documentación de prototipos técnicos</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="../operaciones/index.html">Guía de casos</a></nav></footer>
+</body>
+</html>

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="description" content="Incidencias, inventario y autorización por rol">
+<meta name="source-sha256" content="9b4eb43829c8578d1177dd79b15298fcbc340bf6b30f5d52a57c352b62cdedf7">
+<title>Piloto empresarial · Documentación Daniel Losada</title>
+<link rel="stylesheet" href="../operaciones/styles.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<header class="top"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Centro de documentación</small></span></a>
+<nav aria-label="Navegación principal"><a href="./index.html">Documentación</a><a href="../operaciones/index.html">Casos conectados</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></header>
+<main id="contenido">
+<nav class="breadcrumb" aria-label="Ruta de navegación"><a href="./index.html">Documentación</a> <span aria-hidden="true">/</span> <a href="./index.html#piloto">Piloto</a> <span aria-hidden="true">/</span> <span aria-current="page">Piloto empresarial</span></nav>
+<header class="docs-hero project-hero"><p class="eyebrow">Solo local · GUÍA INDEPENDIENTE</p><h1>Piloto empresarial · incidencias e inventario transaccional</h1><p>Incidencias, inventario y autorización por rol.</p><p class="small">Usa datos ficticios y consulta límites, pruebas y requisitos del módulo antes de cualquier uso real.</p><div class="actions"><strong class="pill">Ejecución exclusivamente local</strong><a class="secondary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/proyectos/piloto-empresarial.md">Fuente Markdown en GitHub</a></div></header>
+<div class="doc-layout"><aside class="doc-toc" aria-label="Contenido de la guía"><h2>En esta guía</h2><ol><li class="toc-level-2"><a href="#1-problema-y-alcance">1. Problema y alcance</a></li><li class="toc-level-2"><a href="#2-instalaci%C3%B3n-y-trabajo-seguro">2. Instalación y trabajo seguro</a></li><li class="toc-level-2"><a href="#3-recorrido-a--incidencia">3. Recorrido A · incidencia</a></li><li class="toc-level-2"><a href="#4-recorrido-b--inventario-v6">4. Recorrido B · inventario V6</a></li><li class="toc-level-2"><a href="#5-contrato-y-arquitectura">5. Contrato y arquitectura</a></li><li class="toc-level-2"><a href="#6-respaldo-migraci%C3%B3n-y-recuperaci%C3%B3n">6. Respaldo, migración y recuperación</a></li><li class="toc-level-2"><a href="#7-pruebas-y-operaci%C3%B3n">7. Pruebas y operación</a></li><li class="toc-level-2"><a href="#8-camino-empresarial">8. Camino empresarial</a></li></ol></aside>
+<article aria-label="Guía técnica de Piloto empresarial" class="doc-article"><p><strong>Guía independiente · V6, esquema SQLite v4 · exclusivamente local.</strong> <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/enterprise_platform/README.md">Manual API</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/enterprise_platform/web/README.md">Interfaz local</a>. No desplegar en Internet ni introducir datos de clientes.</p>
+<h2 id="1-problema-y-alcance">1. Problema y alcance</h2>
+<p>El valor para una empresa de operaciones es registrar hallazgos, asignar responsabilidad, evidenciar corrección y verificarla por otra persona. En inventario, un recuento discrepante no cambia existencias hasta aprobación independiente, evitando sobrescribir un saldo obsoleto. Este piloto demuestra transacciones, aislamiento lógico y revisión segregada con datos de dos empresas ficticias. No es el CRM ni las PWA conectadas a un servidor real; no consume archivos de Campo/Conteo automáticamente. No es un ERP, no almacena fotos ni fuerza órdenes; no promete seguridad/escala certificada. Un piloto real mediría horas de resolución, diferencias verificadas y errores de ajuste versus una línea base.</p>
+<h2 id="2-instalación-y-trabajo-seguro">2. Instalación y trabajo seguro</h2>
+<p>Requiere Python 3.12+ (biblioteca estándar) y Node 24 para pruebas de cliente. Desde raíz:</p>
+<pre class="sh"><code>cd enterprise_platform
+python3 server.py seed --db pilot-v4.sqlite
+python3 server.py serve --db pilot-v4.sqlite</code></pre>
+<p>Seed imprime tokens aleatorios <strong>una sola vez</strong>: no subirlos a Git, URL, capturas ni compartirlos. Guardar localmente y usar un archivo nuevo si la base existe. Servidor en loopback 127.0.0.1:8090. Abrir <span>http://127.0.0.1:8090/</span> y pegar token correspondiente en la interfaz. Roles de ejemplo: demo-a y demo-b, dock-1/dock-2, operator, supervisor, auditor, other-site (supervisor de otra sede). Los tokens residen en memoria del navegador, sólo hashes SHA-256 en SQLite. Cambiar identidad requiere logout/relogin.</p>
+<h2 id="3-recorrido-a--incidencia">3. Recorrido A · incidencia</h2>
+<ol type="1">
+<li>Como demo-a/operator en dock-1, registrar hallazgo con categoría Calidad y prioridad Alta (contrato API quality/high). La entrada de fecha/hora usa hora local del navegador: por ejemplo, en Colombia 2026-12-30 a las 07:00 corresponde a 2026-12-30T12:00:00Z. Debe aparecer una única incidencia open/version 1. La hora de detección la declara cliente; receivedAt es hora independiente de servidor.</li>
+<li>Entrar como supervisor demo-a, asignar operator de misma sede. Se vuelve assigned/version 2. No puede verificar aún.</li>
+<li>Entrar como operator asignado y pulsar <strong>Declarar corrección</strong> después de simularla: corrected/version 3, con corrector y correctedAt del servidor. No reasignar después.</li>
+<li>Entrar como supervisor distinto del corrector: <strong>Verificar corrección</strong>: closed/version 4, verifiedAt de servidor. <strong>Ver auditoría</strong> como supervisor/auditor: cuatro eventos y revisiones. Auditor sólo lee; operario no asigna/verifica; other-site/demo-b no ven los datos de demo-a/dock-1.</li>
+<li>Cambiar filtros de estado/sede/prioridad/categoría. La cola ordena activos antes de cerrados, después prioridad, estado, recepción descendente e ID; UI muestra 50 por página y totales de todo ámbito autorizado bajo filtros. Cada mutación/actualización vuelve primera página. El cursor firmado opaco liga filtros/actor/rol, expira al reiniciar; no es snapshot global.</li>
+</ol>
+<h2 id="4-recorrido-b--inventario-v6">4. Recorrido B · inventario V6</h2>
+<ol type="1">
+<li>En <strong>Inventario</strong>, entrar como demo-a/operator y seleccionar dock-1. SKU-01 en seed nuevo muestra 10 unidades, revisión 1. Introducir contado 12, motivo controlado, revisar delta +2 y confirmar propuesta. Resultado: pending/version 1, no cambia saldo.</li>
+<li>Entrar como supervisor distinto, revisar propuesta pendiente y aprobar; resultado approved/version 2, saldo 12/revisión 2; se registra un movimiento +2 y evento de revisión en una transacción. auditor consulta movimientos y auditoría sin mutar.</li>
+<li>Para probar conflicto, crear dos propuestas sobre misma revisión vigente antes de aprobar una. Tras aprobación, la otra queda obsoleta: no aplicar un segundo movimiento automáticamente. Rechazar con motivo entre stale-count, invalid-count, insufficient-evidence; saldo no cambia. No reintentar usando cifras nuevas sin recuento y aprobación.</li>
+<li>Probar otro tenant/sede: no debe ver SKU/propuesta del primero. Los KPI son del conjunto de ámbito completo, no sólo registros de página. Si se pierde respuesta o consulta, UI muestra desconocido y bloquea nuevas mutaciones hasta recuperar.</li>
+</ol>
+<h2 id="5-contrato-y-arquitectura">5. Contrato y arquitectura</h2>
+<p>Python <code>server.py</code> implementa HTTP v1 con SQLite WAL y <code>schema.sql</code>; <code>inventory.py</code>, <code>inventory.sql</code> añaden stock/propuesta/movimiento, eventos y comandos. UI sin dependencias en <code>web/app.mjs</code>, <code>web/client.mjs</code>, <code>web/inventory.mjs</code>; cliente no autoriza por sí mismo. La API autentica bearer local, deriva tenant/rol/sede de token y exige UUID canónico <code>Idempotency-Key</code> por comando POST lógico; hashes canónicos atan comando a actor, ruta y contenido. Repetición exacta devuelve respuesta original aunque versión actual haya avanzado. En comando nuevo, misma clave con otro cuerpo devuelve 409. Revisión optimista y transacción atómica: agregado, evento, movimiento y clave se confirman juntos o no. Los triggers dificultan modificación de históricos pero un administrador del archivo puede alterarlo: no auditoría inviolable.</p>
+<p>Endpoints:</p>
+<ul>
+<li>GET /api/v1/health sin token, /me, /sites, /members, /incidents con autorización dentro de /api/v1.</li>
+<li>POST /api/v1/findings, POST /api/v1/incidents/{id}/assign, POST /api/v1/findings/{id}/correct y POST /api/v1/findings/{id}/verify; GET /api/v1/incidents/{id}/audit exige supervisor/auditor.</li>
+<li>GET /api/v1/inventory/summary y listas de stock/propuestas/movimientos autorizadas; POST /api/v1/inventory/proposals, /proposals/{id}/approve y /reject dentro de /api/v1/inventory. Ver <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/enterprise_platform/README.md">campos exactos, ejemplos y códigos</a>. No aceptar tenantId del cliente, foto, texto libre ni PII. El servidor limita 8 KiB de cuerpo. 401 token, 403 rol, 404 ajeno/inexistente, 409 revisión/idempotencia, 413 tamaño, 415 MIME, 422 esquema, 503 almacenamiento. No mostrar trazas privadas.</li>
+</ul>
+<p>La reconsulta tras respuesta perdida usa <strong>Reintentar exactamente</strong> con mismo cuerpo, UUID y clave mientras la UI mantiene estado en memoria. Si recargas o sales, el estado incierto desaparece: consultar servidor antes de cualquier otro envío. No es una cola offline. Los comandos exigen revisión actual, las respuestas servidor son autoridad. No combinar datos reales, no copiar tokens ni bases a otros dispositivos.</p>
+<h2 id="6-respaldo-migración-y-recuperación">6. Respaldo, migración y recuperación</h2>
+<p>Detener escrituras antes de migrar esquema anterior v0-v3 (salida nueva):</p>
+<pre class="sh"><code>python3 server.py migrate --db pilot-v3.sqlite --output migrated-v4.sqlite
+python3 server.py serve --db migrated-v4.sqlite</code></pre>
+<p>La migración conserva origen, incidencias, auditoría/replays; no inventa correctores antiguos ni saldos. v0/v1 requieren eventos originales para receivedAt; si falta, aborta. Una base migrada tiene inventario vacío: usar seed en otro archivo para demo con stock. Respaldo de base v4 y restauración a destino nuevo:</p>
+<pre class="sh"><code>python3 server.py backup --db pilot-v4.sqlite --output snap-v4.sqlite
+python3 server.py restore --db snap-v4.sqlite --output restored-v4.sqlite
+python3 server.py serve --db restored-v4.sqlite --port 8091</code></pre>
+<p>SQLite backup incorpora WAL confirmado, valida integridad y FK, no sobrescribe destino. En 8091 repetir consulta/auditoría y stock. Respaldos no cifrados y contienen hashes/datos: mantener locales, no publicar o subir a Git. Cambios posteriores al snapshot no se recuperan. RPO/RTO no medidos.</p>
+<h2 id="7-pruebas-y-operación">7. Pruebas y operación</h2>
+<pre class="sh"><code># Desde enterprise_platform
+python3 -m unittest discover -v
+# Desde raíz
+node --test enterprise_platform/web/*.test.mjs</code></pre>
+<p>Pruebas incluyen roles, cruces tenant/sede, transición/auto-verificación prohibidas, revisión concurrente, reintentos idénticos y pérdida de respuesta, backups/migración, cola/cursores, totales de más de 200 filas, transacciones de inventario y contrato JS contra HTTP Python real. Los tests del DOM mínimo no equivalen a visual real: repetir ambos recorridos personalmente en loopback, verificar teclado/390 px y red interrumpida, sin exponer servidor. <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/PILOT_V6_ACCEPTANCE.md">Gate V6</a> distingue evidencia, resultados esperados y limitaciones.</p>
+<ul>
+<li>409: actualizar, no repetir con revisión/trama nueva hasta leer el dato vigente. Reintento idéntico sólo si era el mismo comando.</li>
+<li>404/403: revisar identidad y sede, no desbloquear controles ni forzar una mutación.</li>
+<li>400 de cursor: consultar primera página; una lista viva no es snapshot persistente.</li>
+<li>Si base tiene esquema antiguo: migración explícita a copia; no modificar manualmente la base para que arranque.</li>
+<li>Si el piloto no abre, confirmar que el proceso escucha loopback y puerto correcto. No usar túneles, puertos públicos ni publicar el piloto en Vercel.</li>
+</ul>
+<h2 id="8-camino-empresarial">8. Camino empresarial</h2>
+<p>Próximas fases: autenticación OIDC/MFA y revocación, TLS, Postgres y RLS probados por tenant, políticas de fotos/datos y retención, copias externas cifradas y restauración medida, cuotas/telemetría, idempotencia durable con recolección, sincronización offline autorizada y outbox/inbox ante integración real. Medir carga y latencia con SLA acordado, no extrapolar pruebas unitarias o benchmark local a capacidad de producción. Aprobar privacidad y operación con cliente antes de un ensayo con datos reales.</p>
+<p><strong>Capacidades demostradas:</strong> Python/SQL, API HTTP y errores, autorización server-side, transacciones/idempotencia, control de concurrencia, auditoría, migración, recuperación, modelado de permisos y QA de integración.</p>
+</article></div>
+<section class="info"><h2>Explora más documentación</h2><div class="actions"><a class="primary" href="./index.html">Todos los proyectos</a><a class="secondary" href="../operaciones/index.html">Casos conectados</a></div></section></main>
+<footer><span>Daniel Losada · Documentación de prototipos técnicos</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="../operaciones/index.html">Guía de casos</a></nav></footer>
+</body>
+</html>

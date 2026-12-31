@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="description" content="Incidencias y entrega de turno">
+<meta name="source-sha256" content="2eada057f1342867639a15f518a4c04e423f323672deae5dcd9100638db85684">
+<title>Guardia · Documentación Daniel Losada</title>
+<link rel="stylesheet" href="../operaciones/styles.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<header class="top"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Centro de documentación</small></span></a>
+<nav aria-label="Navegación principal"><a href="./index.html">Documentación</a><a href="../operaciones/index.html">Casos conectados</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></header>
+<main id="contenido">
+<nav class="breadcrumb" aria-label="Ruta de navegación"><a href="./index.html">Documentación</a> <span aria-hidden="true">/</span> <a href="./index.html#recepción">Recepción</a> <span aria-hidden="true">/</span> <span aria-current="page">Guardia</span></nav>
+<header class="docs-hero project-hero"><p class="eyebrow">Aplicación · GUÍA INDEPENDIENTE</p><h1>Guardia · Entrega de turno y gestión de incidencias por prioridad</h1><p>Incidencias y entrega de turno.</p><p class="small">Usa datos ficticios y consulta límites, pruebas y requisitos del módulo antes de cualquier uso real.</p><div class="actions"><a class="primary" href="/lab/guardia/index.html">Abrir demostración</a><a class="secondary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/proyectos/guardia.md">Fuente Markdown en GitHub</a></div></header>
+<div class="doc-layout"><aside class="doc-toc" aria-label="Contenido de la guía"><h2>En esta guía</h2><ol><li class="toc-level-2"><a href="#1-problema-y-valor">1. Problema y valor</a></li><li class="toc-level-2"><a href="#2-ejecutar">2. Ejecutar</a></li><li class="toc-level-2"><a href="#3-ensayo-de-turno-con-entradas-reproducibles">3. Ensayo de turno con entradas reproducibles</a></li><li class="toc-level-2"><a href="#4-dise%C3%B1o-t%C3%A9cnico-y-reglas">4. Diseño técnico y reglas</a></li><li class="toc-level-2"><a href="#5-pruebas-seguridad-y-diagn%C3%B3stico">5. Pruebas, seguridad y diagnóstico</a></li><li class="toc-level-2"><a href="#6-habilidades-y-evoluci%C3%B3n">6. Habilidades y evolución</a></li></ol></aside>
+<article aria-label="Guía técnica de Guardia" class="doc-article"><p><strong>Tipo:</strong> Automatización Node.js + interfaz web · <strong>Versión documentada:</strong> suite V6 · <strong>Estado:</strong> procesamiento por lotes local y CLI, sin avisos enviados.</p>
+<p><a href="https://portfolio-fullstack-ia.vercel.app/lab/guardia/index.html">Demo Guardia</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/tree/main/frontend_projects/01-crm-ventas-ia/public/lab/guardia">Código fuente</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/CASOS.md">Guion de aceptación</a></p>
+<h2 id="1-problema-y-valor">1. Problema y valor</h2>
+<p>Al cambiar de turno, tickets de pagos, acceso, entrega o calidad pueden quedar sin responsable. Revisar chats o planillas a mano consume tiempo y oculta atrasos. Guardia transforma un CSV de incidencias en cola por equipo, tiempo restante, vencimiento y alerta preventiva; recupera responsables anteriores y admite paquetes mínimos de Campo. Es una herramienta para planear respuesta, no un sistema de tickets conectado a producción ni un reloj en tiempo real.</p>
+<p><strong>Actor:</strong> coordinador de turno, responsables operativos. <strong>Entradas:</strong> ID del ticket, tipo, prioridad, minutos transcurridos, estado; límites por prioridad y aviso previo; archivo anterior de sesión. <strong>Salidas:</strong> cola y métricas de abiertos/vencidos/avisos, asignaciones, CSV de turno por filtros, resumen por equipo, sesión privada.</p>
+<h2 id="2-ejecutar">2. Ejecutar</h2>
+<p>Con Node.js 24/npm, desde raíz del repo:</p>
+<pre class="sh"><code>cd frontend_projects/01-crm-ventas-ia
+npm ci
+npm run build
+npm start -- --hostname 127.0.0.1 --port 3000</code></pre>
+<p>Abrir <span>http://127.0.0.1:3000/lab/guardia/index.html</span> o demo HTTPS. Solo datos ficticios. Para CLI descarga plantilla, guarda CSV y usa Node sin arrancar servidor:</p>
+<pre class="sh"><code>node scripts/batch.mjs guardia guardia-ejemplo.csv alertas.csv 1
+node scripts/batch.mjs guardia guardia-ejemplo.csv alertas.csv 1 --policy 90,240,960</code></pre>
+<p>El último número son horas de anticipación 0–6; la política alta, media y baja se expresa en minutos. El proceso CLI valida antes de reemplazar salida, escribe resumen JSON en stdout con parámetros, métricas y SHA-256 de entrada/salida; guarda ambos para trazabilidad. No se programa solo ni envía un aviso.</p>
+<h2 id="3-ensayo-de-turno-con-entradas-reproducibles">3. Ensayo de turno con entradas reproducibles</h2>
+<p>En «Formato y origen de los datos» → Editar datos de entrada, usa muestra o carga CSV UTF-8 delimitado por punto y coma, sin comillas:</p>
+<pre class="csv"><code>ticket;tipo;prioridad;minutos;estado
+INC-401;pago;alta;140;abierto
+INC-402;acceso;media;320;abierto
+INC-403;entrega;alta;51;abierto
+INC-404;pago;baja;20;cerrado
+INC-405;entrega;media;44;abierto
+INC-405;entrega;media;44;abierto
+INC-406;otro;baja;820;abierto</code></pre>
+<ol type="1">
+<li>Deja política 60,240,960 y aviso 1 hora. Pulsa <strong>Procesar lote</strong>: cinco abiertos, dos vencidos (INC-401/402), uno preventivo (INC-403, 9 min restantes), cerrado omitido y duplicado exacto omitido. Un ID repetido con información distinta invalida el lote.</li>
+<li>En <strong>Equipo</strong> filtra Logística; en <strong>Cola</strong> elige Vencido/Avisar/Sin asignar. En el caso INC-403 escribe responsable «Ana ficticia». Usa <strong>Descargar turno</strong> y <strong>Resumen por equipo CSV</strong>. Verifica que no se confundan minutos restantes con retraso.</li>
+<li><strong>Guardar sesión JSON</strong>, recarga; <strong>Retomar sesión JSON</strong> y conserva política, lote y asignaciones. Para turno siguiente, carga y procesa CSV actualizado; <strong>Recuperar responsables de turno anterior</strong> con la sesión vieja. Solo se recuperan IDs todavía abiertos con mismo equipo y sin responsable nuevo. Los cerrados, ausentes, reasignados o ya asignados se omiten.</li>
+<li>Con la cola procesada, carga <a href="campo.html">Campo</a> <strong>JSON v1 para Guardia</strong> en <strong>Paquete Campo JSON</strong>, inspecciona vista previa y pulsa <strong>Agregar casos revisados</strong>. Un nuevo incidente entra sin responsable; reenvío exacto no duplica; mayor edad de mismo ID abierto actualiza minutos sin perder asignación; edad regresiva se ignora. Cambio de clasificación/estado bloquea lote completo; verifica manualmente. El cierre en Campo no elimina automáticamente aquí el caso.</li>
+</ol>
+<h2 id="4-diseño-técnico-y-reglas">4. Diseño técnico y reglas</h2>
+<pre class="text"><code>CSV/paquete v1 → validar → deduplicar → excluir cerrados
+ → asignar equipo → plazo menos edad → ordenar por tiempo restante
+ → revisar responsables → CSV + sesión explícita</code></pre>
+<ul>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/guardia/engine.mjs">engine.mjs</a>: prioridad alta=60, media=240, baja=960 min (configurable). <code>delta=plazo-minutos</code>. Si delta≤0, Vencido; si 0&lt;delta≤60×aviso, Avisar; demás En plazo. Tipo calidad→Calidad, pago→Facturación, acceso→Soporte, entrega→Logística, otro→Mesa general. Orden de cola delta ascendente. Los minutos son captura, no reloj que se actualiza.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/batch.mjs">batch.mjs</a> valida filas/cabecera y números; hasta 2.000 filas/500 KB. <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/pipeline.mjs">pipeline.mjs</a> maneja entradas, errores y sesión. <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/guardia/app.mjs">app.mjs</a> gestiona filtros, vista previa y asignaciones.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/guardia/handoff.mjs">handoff.mjs</a>: valida responsables, cruza ID y equipo y calcula resumen por equipo (abiertos, vencidos, sin asignar, urgentes sin asignar). <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/guardia/receive.mjs">receive.mjs</a>: acepta sobre <code>incidents</code> v1, source campo, IDs de hallazgo, type, priority, ageMinutes, team; archivo receptor 500 KB. No trae foto, lote ni observaciones.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/scripts/batch.mjs">scripts/batch.mjs</a>: CLI para cálculo reproducible, recibo con hashes y salida atómica. <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/session.mjs">session.mjs</a>: sesión versionada con app/lote/parametrización/asignaciones validables; no persistencia automática.</li>
+</ul>
+<h2 id="5-pruebas-seguridad-y-diagnóstico">5. Pruebas, seguridad y diagnóstico</h2>
+<p>Desde el CRM:</p>
+<pre class="sh"><code>node --test tests/batch.test.mjs tests/cli.test.mjs tests/automation-session.test.mjs tests/automation-handoff.test.mjs tests/automation-envelope.test.mjs tests/v3-vertical.test.mjs</code></pre>
+<p>La prueba vertical reproduce hallazgo de 90 minutos, priorización, reenvío, aumento/regresión de edad, privacidad y rechazo de cambio contradictorio. Hay pruebas de traspaso de responsables, política y hashes. La CLI necesita permiso de escritura de la carpeta de salida; si la ejecución falla por entorno solo lectura, usa directorio autorizado. Los tests no envían avisos. El gate integrado está en <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/QA_RELEASE.md">QA</a>.</p>
+<ul>
+<li>CSV inválido: confirma delimitador, cabecera y estados/prioridad minúsculos. Lote de otra aplicación: rechazar, no renombrar extensión. Datos desactualizados: actualizar CSV antes de recuperar responsables; no reutilizar un ID para otro incidente.</li>
+<li>Los nombres de responsables son etiquetas locales; no validan identidad. Un CSV de turno o sesión puede contener datos internos: conservarlo privado. Hashes acreditan igualdad de archivos, no autenticación ni secreto. No hay licenciamiento de acceso multiempresa ni seguimiento automático de incidentes.</li>
+</ul>
+<h2 id="6-habilidades-y-evolución">6. Habilidades y evolución</h2>
+<p>Demuestra automatización determinista, manejo de tiempo y políticas, ETL/validación, deduplicación, CLI y trazabilidad, contratos con otra aplicación y continuidad sin servidor. Para un cliente: ticketing autorizado, SLA en horario laboral si lo requiere, identidad/roles y responsable único, reloj de servidor, avisos revisables y auditables, pruebas de seguridad e integración. Medir tiempo de entrega de turno, casos urgentes sin responsable y tasa de duplicados sobre línea base. El <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/enterprise_platform/README.md">piloto empresarial local</a> ilustra roles y auditoría de incidencias, pero no alimenta ni se sincroniza con Guardia.</p>
+</article></div>
+<section class="info"><h2>Explora más documentación</h2><div class="actions"><a class="primary" href="./index.html">Todos los proyectos</a><a class="secondary" href="./campo.html">Campo</a><a class="secondary" href="./conteo.html">Conteo</a><a class="secondary" href="./norte.html">Norte</a><a class="secondary" href="./abasto.html">Abasto</a><a class="secondary" href="../operaciones/index.html">Casos conectados</a></div></section></main>
+<footer><span>Daniel Losada · Documentación de prototipos técnicos</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="../operaciones/index.html">Guía de casos</a></nav></footer>
+</body>
+</html>

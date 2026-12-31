@@ -20,7 +20,7 @@ Seed imprime tokens aleatorios **una sola vez**: no subirlos a Git, URL, captura
 
 ## 3. Recorrido A · incidencia
 
-1. Como demo-a/operator en dock-1, registrar hallazgo quality/high con hora ficticia, por ejemplo 2026-12-30T12:00:00Z. Debe aparecer una única incidencia open/version 1. La hora de detección la declara cliente; receivedAt es hora independiente de servidor.
+1. Como demo-a/operator en dock-1, registrar hallazgo con categoría Calidad y prioridad Alta (contrato API quality/high). La entrada de fecha/hora usa hora local del navegador: por ejemplo, en Colombia 2026-12-30 a las 07:00 corresponde a 2026-12-30T12:00:00Z. Debe aparecer una única incidencia open/version 1. La hora de detección la declara cliente; receivedAt es hora independiente de servidor.
 2. Entrar como supervisor demo-a, asignar operator de misma sede. Se vuelve assigned/version 2. No puede verificar aún.
 3. Entrar como operator asignado y pulsar **Declarar corrección** después de simularla: corrected/version 3, con corrector y correctedAt del servidor. No reasignar después. 
 4. Entrar como supervisor distinto del corrector: **Verificar corrección**: closed/version 4, verifiedAt de servidor. **Ver auditoría** como supervisor/auditor: cuatro eventos y revisiones. Auditor sólo lee; operario no asigna/verifica; other-site/demo-b no ven los datos de demo-a/dock-1.
@@ -39,7 +39,7 @@ Python `server.py` implementa HTTP v1 con SQLite WAL y `schema.sql`; `inventory.
 
 Endpoints:
 - GET /api/v1/health sin token, /me, /sites, /members, /incidents con autorización dentro de /api/v1.
-- POST /api/v1/findings, /incidents/{id}/assign, /findings/{id}/correct y /verify (todos dentro de /api/v1); GET /incidents/{id}/audit exige supervisor/auditor.
+- POST /api/v1/findings, POST /api/v1/incidents/{id}/assign, POST /api/v1/findings/{id}/correct y POST /api/v1/findings/{id}/verify; GET /api/v1/incidents/{id}/audit exige supervisor/auditor.
 - GET /api/v1/inventory/summary y listas de stock/propuestas/movimientos autorizadas; POST /api/v1/inventory/proposals, /proposals/{id}/approve y /reject dentro de /api/v1/inventory. Ver [campos exactos, ejemplos y códigos](../../enterprise_platform/README.md). No aceptar tenantId del cliente, foto, texto libre ni PII. El servidor limita 8 KiB de cuerpo. 401 token, 403 rol, 404 ajeno/inexistente, 409 revisión/idempotencia, 413 tamaño, 415 MIME, 422 esquema, 503 almacenamiento. No mostrar trazas privadas.
 
 La reconsulta tras respuesta perdida usa **Reintentar exactamente** con mismo cuerpo, UUID y clave mientras la UI mantiene estado en memoria. Si recargas o sales, el estado incierto desaparece: consultar servidor antes de cualquier otro envío. No es una cola offline. Los comandos exigen revisión actual, las respuestas servidor son autoridad. No combinar datos reales, no copiar tokens ni bases a otros dispositivos.
