@@ -10,7 +10,10 @@ import {
   download,
 } from "../shared.mjs";
 import { solveRoute } from "./engine.mjs";
+import { readBackendJSON, restoreRoute } from "../backend-session.mjs";
 import { readFile } from "../csv.mjs";
+import { OPS_MAX_BYTES } from "../ops-envelope.mjs";
+import { prepareDispatch } from "./dispatch.mjs";
 const sample = [
   ["Base", 6.25, -75.622],
   ["Sur", 6.168, -75.603],
@@ -56,16 +59,25 @@ shell(
 );
 $("#app").innerHTML =
   `<div class="metrics"></div><div class="grid route"><section class="panel"><div class="bar"><h2>Manifiesto</h2><button class="secondary" id="sample">Ejemplo</button></div>
-<details><summary>Cargar paradas y distancias</summary><p>La primera fila de datos es la base. Usa punto decimal y hasta 12 destinos. La matriz opcional indica los km desde cada fila hacia cada columna en el mismo orden.</p><div class="bar"><button id="template" class="secondary">Paradas CSV</button><button id="square" class="secondary">Matriz CSV</button></div><label>Paradas<input type="file" accept=".csv" id="list"></label><label>Matriz vial<input type="file" accept=".csv" id="matrix"></label><button id="removeMatrix" class="secondary">Volver a línea recta</button></details>
+<details><summary>Cargar paradas y distancias</summary><p>La primera fila de datos es la base. Usa punto decimal y hasta 12 destinos. La matriz opcional indica los km desde cada fila hacia cada columna en el mismo orden.</p><div class="bar"><button id="template" class="secondary">Paradas CSV</button><button id="square" class="secondary">Matriz CSV</button></div><label>Paradas<input type="file" accept=".csv" id="list"></label><label>Matriz vial<input type="file" accept=".csv" id="matrix"></label><label>Importar despacho de Órbita JSON<input type="file" accept=".json,application/json" id="dispatchFile"></label><label>Restaurar datos de ruta JSON<input type="file" accept=".json,application/json" id="restoreRoute"></label><button id="removeMatrix" class="secondary">Volver a línea recta</button></details>
 <form><div class="tall" id="places"></div><button id="add" class="secondary" type="button">＋ Añadir parada</button>
 <label><input type="checkbox" checked id="loop"> Regresar a la base</label>
 <div class="row"><label>Salida<input type="time" id="time" value="08:00" required></label><label>Velocidad km/h<input type="number" id="speed" min="1" max="150" value="24" required></label><label>Min/visita<input type="number" id="wait" min="0" max="360" value="12" required></label></div>
-<button>Planificar recorrido →</button></form></section>
+<div id="constraints" hidden><p id="dispatchDate"></p><label>Capacidad del vehículo (unidades)<input id="capacity" type="number" min="1" max="9000000" step="1" required disabled></label><label>Hora límite de regreso (opcional)<input id="deadline" type="time" disabled></label><p>Un vehículo, un viaje, sin recarga. Para dividir entregas prepara otro archivo en Órbita.</p><button type="button" id="clearConstraints" class="secondary">Salir del modo con restricciones</button></div><button>Planificar recorrido →</button></form><dialog id="dispatchPreview"><h2>Revisar entregas de Órbita</h2><p id="dispatchSummary"></p><div class="scroll" id="previewRows"></div><p>Se conserva la base actual; se reemplazan destinos y se retira la matriz previa. Estimaciones sintéticas, no órdenes de despacho.</p><div class="bar"><button id="dispatchCancel" class="secondary">Cancelar</button><button id="dispatchConfirm">Confirmar manifiesto</button></div></dialog></section>
 <section class="panel" id="trip"></section></div>`;
 const form = $("form");
-let matrixKm;
+let matrixKm, constraintDate=null, constraintStops=[], pendingDispatch=null;
+function mode(stops=[],date=null,capacity="",deadline="") {
+  constraintDate=date; constraintStops=date?stops.slice(1).map(({id,windowStart,windowEnd,serviceMinutes,units})=>({id,windowStart,windowEnd,serviceMinutes,units})):[];
+  $("#constraints").hidden=!date;
+  $("#capacity").disabled=!date; $("#capacity").value=capacity;
+  $("#deadline").disabled=!date || !$("#loop").checked; $("#deadline").value=deadline;
+  $("#wait").disabled=!!date;
+  $("#dispatchDate").textContent=date?"Jornada Medellín · "+date:"";
+}
 function points() {
-  return [...$("#places").children].map((el) => ({
+  return [...$("#places").children].map((el,i) => ({
+    ...(constraintDate && i ? constraintStops[i-1]:{}),
     name: el.querySelector("[name=name]").value.trim(),
     lat: el.querySelector("[name=lat]").valueAsNumber,
     lon: el.querySelector("[name=lon]").valueAsNumber,
@@ -77,7 +89,7 @@ function inputs(stops) {
       (s, i) =>
         '<div class="point"><input required aria-label="Lugar ' +
         i +
-        '" maxlength="48" placeholder="Nombre" name="name" value="' +
+        '" maxlength="48" placeholder="Nombre" name="name" ' + (constraintDate && i ? "readonly " : "") + 'value="' +
         esc(s.name) +
         '">' +
         ["lat", "lon"]
@@ -91,12 +103,12 @@ function inputs(stops) {
               i +
               '" placeholder="' +
               k +
-              '" value="' +
+              '" ' + (constraintDate && i ? "readonly " : "") + 'value="' +
               (Number.isFinite(s[k]) ? s[k] : "") +
               '">',
           )
           .join("") +
-        (i
+        (i && constraintDate ? "<span>"+esc(s.windowStart+"–"+s.windowEnd+" · "+s.units+" und · "+s.serviceMinutes+" min")+"</span>" : i
           ? '<button type="button" data-index="' +
             i +
             '" aria-label="Eliminar parada ' +
@@ -106,7 +118,7 @@ function inputs(stops) {
         "</div>",
     )
     .join("");
-  $("#add").disabled = stops.length >= 13;
+  $("#add").disabled = !!constraintDate || stops.length >= 13;
 }
 function invalidate(drop = false) {
   if (drop) {
@@ -118,9 +130,12 @@ function invalidate(drop = false) {
     "Planifica para actualizar las horas de llegada y el recorrido." +
     (drop ? " Al editar puntos se retira la matriz anterior." : "");
 }
-form.oninput = (e) => invalidate(!!e.target.closest(".point"));
+form.oninput = (e) => {
+  if(e.target.id==="loop") $("#deadline").disabled=!constraintDate || !$("#loop").checked;
+  invalidate(!!e.target.closest(".point"));
+};
 $("#places").onclick = (e) => {
-  if (e.target.dataset.index) {
+  if (!constraintDate && e.target.dataset.index) {
     const list = points();
     list.splice(+e.target.dataset.index, 1);
     inputs(list);
@@ -128,6 +143,7 @@ $("#places").onclick = (e) => {
   }
 };
 $("#add").onclick = () => {
+  if(constraintDate) return;
   inputs([...points(), { name: "" }]);
   invalidate(true);
   $("#places .point:last-child input").focus();
@@ -155,15 +171,17 @@ $("#list").onchange = run(async (e) => {
     lon: lon ? +lon : NaN,
   }));
   solveRoute({ stops: all });
+  if(constraintDate && !confirm("¿Quitar las restricciones de Órbita y reemplazar manifiesto?")) return;
+  mode();
   inputs(all);
   invalidate(true);
   form.requestSubmit();
 });
 $("#matrix").onchange = run(async (e) => {
-  matrixKm = undefined;
-  invalidate();
+  const original = JSON.stringify(points());
   const { headers, rows } = await readFile(e.target.files[0], 13);
   const a = points();
+  if (JSON.stringify(a) !== original) throw Error("El manifiesto cambió durante la lectura; importa de nuevo.");
   if (
     headers[0] !== "origen" ||
     a.some((p, i) => p.name !== headers[i + 1] || p.name !== rows[i]?.[0])
@@ -173,6 +191,49 @@ $("#matrix").onchange = run(async (e) => {
   solveRoute({ stops: a, matrixKm: data });
   matrixKm = data;
   form.requestSubmit();
+});
+$("#dispatchFile").onchange=run(async(e)=>{
+  try{
+    const file=e.target.files[0];
+    if(!file||file.size>OPS_MAX_BYTES) throw Error("Selecciona un JSON de hasta 2 MiB");
+    const next=prepareDispatch(await file.text(),points()[0]);
+    pendingDispatch=next;
+    $("#dispatchSummary").textContent=next.date+" · "+(next.stops.length-1)+" entregas · "+next.requiredUnits+" unidades";
+    $("#previewRows").innerHTML=table(["Parada","Ventana","Atención","Unidades"],next.stops.slice(1).map(s=>[s.name,s.windowStart+"–"+s.windowEnd,s.serviceMinutes,s.units]));
+    $("#dispatchPreview").showModal();
+  } finally {e.target.value="";}
+});
+$("#dispatchCancel").onclick=()=>$("#dispatchPreview").close();
+$("#dispatchPreview").onclose=()=>{pendingDispatch=null;};
+$("#dispatchConfirm").onclick=run(()=>{
+  if(!pendingDispatch)throw Error("No hay despacho para importar");
+  const next=prepareDispatch(pendingDispatch.envelope,points()[0]);
+  mode(next.stops,next.date);
+  inputs(next.stops); invalidate(true); $("#dispatchPreview").close();
+  $("#trip").textContent="Ingresa la capacidad real del vehículo y planifica. No se genera un viaje hasta verificar las restricciones.";
+  $("#capacity").focus();
+});
+$("#clearConstraints").onclick=()=>{
+  if(!confirm("¿Quitar ventanas y capacidad del manifiesto?"))return;
+  const stops=points().map(({name,lat,lon})=>({name,lat,lon}));
+  mode(); inputs(stops); invalidate(true);
+};
+$("#restoreRoute").onchange = run(async (e) => {
+  try {
+    const {body} = restoreRoute(await readBackendJSON(e.target.files[0]));
+    if (!confirm("¿Reemplazar el manifiesto actual por el archivo JSON?")) return;
+    $("#loop").checked = body.roundTrip;
+    mode(body.stops,body.constraints?.date??null,body.constraints?.vehicleCapacity??"",body.constraints?.returnDeadline??"");
+    inputs(body.stops);
+    matrixKm = body.matrixKm;
+    $("#matrix").value = "";
+    $("#list").value = "";
+    $("#loop").checked = body.roundTrip;
+    $("#time").value = body.schedule.departure;
+    $("#speed").value = body.schedule.speedKmh;
+    $("#wait").value = body.schedule.serviceMinutes;
+    form.requestSubmit();
+  } finally { e.target.value = ""; }
 });
 $("#removeMatrix").onclick = () => {
   invalidate(true);
@@ -189,19 +250,26 @@ function clock(t) {
 form.onsubmit = run(() => {
   invalidate();
   const body = { stops: points(), roundTrip: $("#loop").checked, matrixKm,
-    schedule: { departure: $("#time").value, speedKmh: +$("#speed").value, serviceMinutes: +$("#wait").value } };
+    schedule: { departure: $("#time").value, speedKmh: +$("#speed").value, serviceMinutes: constraintDate?0:+$("#wait").value },
+    ...(constraintDate?{constraints:{date:constraintDate,vehicleCapacity:+$("#capacity").value,...($("#loop").checked&&$("#deadline").value?{returnDeadline:$("#deadline").value}:{})}}:{}) };
   const r = solveRoute(body);
+  if(r.feasible===false){
+    $(".metrics").innerHTML=card("Unidades requeridas",r.requiredUnits)+card("Capacidad del vehículo",r.vehicleCapacity);
+    $("#trip").textContent=r.reason==="capacity"?"Sin viaje factible: unidades exceden capacidad. Divide entregas en Órbita o usa un vehículo con capacidad real suficiente.":"Sin viaje factible: ninguna secuencia completa satisface todas las ventanas y el regreso requerido. Revisa ventanas, hora de salida o matriz; no se exporta un plan parcial.";
+    return;
+  }
+  const constrained=r.feasible===true;
   const t = r.itinerary.endMinute;
   const rows = r.legs.map((l, i) => {
     const visit = r.itinerary.visits[i];
     const p = body.stops[visit.stopIndex];
-    return [i + 1, l.to, l.km, clock(visit.arrivalMinute), clock(visit.departureMinute), p.lat, p.lon];
+    return constrained ? [i+1,l.to,l.km,clock(visit.arrivalMinute),clock(visit.serviceStartMinute),clock(visit.departureMinute),visit.waitMinutes,visit.units,visit.windowStartMinute===undefined?"—":clock(visit.windowStartMinute)+"–"+clock(visit.windowEndMinute),p.lat,p.lon] : [i + 1, l.to, l.km, clock(visit.arrivalMinute), clock(visit.departureMinute), p.lat, p.lon];
   });
   $(".metrics").innerHTML =
     card("Distancia del plan", r.optimalKm + " km") +
-    card("Menos que el orden inicial", r.savedKm + " km") +
+    (constrained?card("Unidades / capacidad",r.requiredUnits+" / "+r.vehicleCapacity):card("Menos que el orden inicial", r.savedKm + " km")) +
     card("Fin estimado", clock(t));
-  const cols = [
+  const cols = constrained ? ["#","Visita","km tramo","Llegada","Inicio servicio","Salida","Espera min","Unidades","Ventana","Latitud","Longitud"] : [
     "#",
     "Visita",
     "km tramo",
@@ -219,7 +287,7 @@ form.onsubmit = run(() => {
     esc(body.stops[0].name) +
     " a las " +
     esc($("#time").value) +
-    ". Esquema sin escala. La línea gris es el recorrido inicial de " +
+    (constrained?". Óptimo exacto entre las secuencias factibles. Esquema sin escala. Línea gris: orden inicial (no necesariamente factible), ":". Esquema sin escala. La línea gris es el recorrido inicial de ") +
     r.initialKm +
     " km. " +
     (matrixKm
@@ -227,14 +295,14 @@ form.onsubmit = run(() => {
       : "La línea recta no representa la distancia de conducción.") +
     " Horas orientativas sin tráfico.</p>" +
     table(
-      cols.slice(0, 5),
-      rows.map((row) => row.slice(0, 5)),
+      cols.slice(0, constrained?9:5),
+      rows.map((row) => row.slice(0, constrained?9:5)),
     ) +
     '<div class="bar"><button id="sheet">Hoja CSV</button><button id="api" class="secondary">Datos API</button><button id="print" class="secondary">Imprimir</button></div><p>Las coordenadas se calculan en este equipo. Puedes reproducir el cálculo con POST /api/v1/ruta y el JSON descargado.</p>';
   $("#sheet").onclick = () =>
     csv("despacho", [
       cols,
-      [
+      constrained?[0,body.stops[0].name,0,"",$("#time").value,$("#time").value,0,0,"—",body.stops[0].lat,body.stops[0].lon]:[
         0,
         body.stops[0].name,
         0,
@@ -250,7 +318,8 @@ form.onsubmit = run(() => {
   $("#print").onclick = () => window.print();
 });
 $("#sample").onclick = () => {
-  inputs(sample);
+  if(constraintDate && !confirm("¿Reemplazar despacho con ejemplo sin restricciones?")) return;
+  mode(); inputs(sample);
   invalidate(true);
   form.requestSubmit();
 };

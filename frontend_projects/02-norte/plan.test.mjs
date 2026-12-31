@@ -83,3 +83,51 @@ test("transaction rejects modified plans, stale revisions and duplicate IDs", ()
   assert.throws(() => apply(snapshot, {...entry, moves: [{...entry.moves[0], units: -1}, ...entry.moves.slice(1)]}), /coincide/);
   assert.throws(() => plan(snapshot, 100, -1));
 });
+
+import { readBackup } from "./src/backup.ts";
+test("respaldo completo conserva historial y rechaza datos malformados",()=>{
+ const snapshot={...structuredClone(seed),history:[],revision:0};
+ const p=plan(snapshot,100,65);
+ const next=apply(snapshot,{...p,id:"test",factors:[0,0,0],time:"2027-01-01T00:00:00Z",demand:100,limit:65});
+ const backup={next,custom:true};
+ assert.deepEqual(readBackup(JSON.stringify(backup)),backup);
+ assert.throws(()=>readBackup("{"));
+ assert.throws(()=>readBackup(JSON.stringify({...backup,next:{...next,revision:5}})));
+ const altered=structuredClone(backup);altered.next.history[0].moves[0].units=99999999;
+ assert.throws(()=>readBackup(JSON.stringify(altered)));
+});
+
+import {parseAdjustments,reviewAdjustments,applyAdjustments,residualEnvelope} from "./src/ops.ts";
+const stamp="2027-01-01T00:00:00Z";
+const proposal=(records)=>parseAdjustments(JSON.stringify({schemaVersion:1,kind:"inventory-adjustments",source:"conteo",id:"env-1",createdAt:stamp,records}));
+const change={id:"close-1:sku-1",closureId:"close-1",siteId:"Laureles",sku:"sku-1",product:"Café de origen",expected:48,counted:43,delta:-5};
+test("adjustments are explicit, versioned, idempotent, and preserve untouched stock",()=>{
+ const s={...structuredClone(seed),history:[],revision:0},e=proposal([change]);
+ assert.equal(reviewAdjustments(s,e)[0].status,"ready");assert.equal(s.items[0].stock[0],48);
+ assert.throws(()=>applyAdjustments(s,e,[change.id],1,stamp));
+ const next=applyAdjustments(s,e,[change.id],0,stamp);
+ assert.equal(next.items[0].stock[0],43);assert.equal(s.items[0].stock[0],48);
+ assert.equal(next.revision,1);assert.equal(next.adjustments[0].closureId,"close-1");
+ assert.equal(reviewAdjustments(next,e)[0].status,"duplicate");
+ assert.throws(()=>applyAdjustments(next,e,[change.id],1,stamp));
+ assert.equal(reviewAdjustments(next,proposal([{...change,counted:42,delta:-6}]))[0].status,"conflict");
+ assert.deepEqual(readBackup(JSON.stringify({next,custom:true})).next,next);
+ const p=plan(next,100,65), moved=apply(next,{...p,id:"transfer-after-adjustment",factors:[0,0,0],time:stamp,demand:100,limit:65,expectedRevision:1});
+ assert.deepEqual(readBackup(JSON.stringify({next:moved,custom:true})).next,moved);
+});
+test("expected stock conflict, unmatched products and invalid or contradictory envelopes are rejected",()=>{
+ const s={...structuredClone(seed),history:[],revision:0};
+ assert.equal(reviewAdjustments(s,proposal([{...change,expected:49,delta:-6}]))[0].status,"conflict");
+ assert.equal(reviewAdjustments(s,proposal([{...change,product:"unknown"}]))[0].status,"unknown");
+ assert.throws(()=>proposal([{...change,delta:0}]));
+ assert.throws(()=>proposal([change,{...change,counted:40,delta:-8}]));
+ assert.throws(()=>proposal([change,{...change,id:"another"}]));
+ assert.equal(proposal([change,change]).records.length,1);
+});
+test("residual identifies actual unfilled needs without reserving or applying planned moves",async()=>{
+ const s={...structuredClone(seed),history:[],revision:0},before=structuredClone(s);
+ const a=await residualEnvelope(s,100,[0,0,0],"out-1",stamp),b=await residualEnvelope(s,100,[0,0,0],"out-2",stamp);
+ assert.equal(a.kind,"replenishment-needs");assert.equal(a.records.reduce((sum,x)=>sum+x.units,0),shortage(balance(s,100).flat()));
+ assert.deepEqual(a.records,b.records);assert.deepEqual(s,before);
+ assert(a.records.every(x=>x.units===x.demand-x.stock&&x.id.startsWith("norte:")));
+});

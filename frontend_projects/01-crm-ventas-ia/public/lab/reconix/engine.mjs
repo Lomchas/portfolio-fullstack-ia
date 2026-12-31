@@ -12,7 +12,8 @@ function validate(items, label) {
     check(
       t &&
         typeof t.id === "string" &&
-        /^[\w.-]{1,48}$/.test(t.id) &&
+        /^[A-Za-z0-9:_.-]{1,128}$/.test(t.id) &&
+        !/[^A-Za-z0-9:_.-]/.test(t.id) &&
         !ids.has(t.id),
       name + ": ID inválido o repetido",
     );

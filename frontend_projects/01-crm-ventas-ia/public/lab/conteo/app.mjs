@@ -1,6 +1,7 @@
+import { conteoAdjustments } from "../mobile-handoff.mjs";
 import { backupControls } from "../mobile-backup.mjs";
 import { readFile } from "../csv.mjs";
-import { offline, database } from "../offline.mjs";
+import { offline, database, LocalConflictError } from "../offline.mjs";
 import { $, shell, run, esc, csv, card, message, table, download } from "../shared.mjs";
 offlineSetup();
 function offlineSetup() {
@@ -23,7 +24,7 @@ let busy = false;
 const exclusive = fn => async (...args) => {
   if (busy) throw Error("Espera a que termine la operación actual.");
   busy = true;
-  try { return await fn(...args); } finally { busy = false; }
+  try { return await fn(...args); } catch(error) { if(error instanceof LocalConflictError) await render(); throw error; } finally { busy = false; }
 };
 $("#app").innerHTML =
   '<div class="metrics"></div><div class="grid"><div><section class="panel"><h2>Entrada de conteo</h2><form id="count"><label>Código<input name="code" required maxlength="40" list="codes" autocomplete="off" placeholder="Ej. 77001"></label><datalist id="codes"></datalist><label>Unidades encontradas<input type="number" inputmode="numeric" name="qty" required value="1" min="0" max="99999"></label><button>Sumar al conteo</button></form><div class="bar"><button class="secondary" id="camera">Leer con cámara</button><button class="secondary" id="undo">Deshacer último</button></div><video muted playsinline hidden style="width:100%"></video><p>Un conteo de cero confirma una ausencia. Toca un código en la tabla para seleccionarlo.</p></section><details style="margin-top:12px"><summary>Agregar referencia</summary><form id="new"><label>Código<input name="code" maxlength="40" required></label><label>Nombre<input required maxlength="54" name="product"></label><label>Existencia esperada<input name="qty" type="number" min="0" max="999999" required></label><button>Agregar al catálogo</button></form></details></div><section class="panel"><div class="bar"><h2>Inventario físico</h2><button id="out" class="secondary">CSV</button></div><div class="track"><i></i></div><div id="items"></div><button id="close">Revisar y cerrar</button><p>Desmarca el conteo ciego para revisar diferencias, corregir cantidades o exportar. El cierre inicia otro conteo con los mismos saldos esperados.</p><div id="history"></div></section></div>';
@@ -34,7 +35,7 @@ $(".grid").insertAdjacentHTML(
 backupControls("conteo",db,render,run,message,download,exclusive);
 $("#template").onclick = () =>
   csv("catalogo", [["codigo", "producto", "esperado"], ...seed]);
-$("#blind").onchange = run(render);
+$("#blind").onchange = run(exclusive(render));
 $("#setup").onsubmit = run(exclusive(async (e) => {
   const f = new FormData(e.target),
     site = f.get("site").trim();
@@ -163,10 +164,16 @@ async function render() {
         esc(c.owner || "") +
         " · " +
         new Date(c.time).toLocaleString("es-CO") +
-        "</button></p>",
+        "</button>" + (c.rows.some(r=>r[4]!==0) ? ' <button class="secondary" data-adjustments="' + esc(c.id) + '">Propuesta JSON v1 para Norte</button>' : "") + "</p>",
     )
     .join("");
-  $("#history").onclick = (e) => {
+  $("#history").onclick = run(exclusive(async (e) => {
+    if (e.target.dataset.adjustments != null) {
+      const envelope=conteoAdjustments(await db.all(),e.target.dataset.adjustments);
+      download("conteo-ajustes-"+envelope.id+".json",JSON.stringify(envelope,null,2));
+      message("Propuesta de "+envelope.records.length+" diferencias exportada. Norte debe revisar sede, producto, esperado y total; no se ha ajustado stock.");
+      return;
+    }
     if (e.target.dataset.index != null) {
       const c = history[e.target.dataset.index];
       csv("corte", [
@@ -180,7 +187,7 @@ async function render() {
         ]),
       ]);
     }
-  };
+  }));
 }
 async function save(kind, item) {
   await db.add({
@@ -188,7 +195,7 @@ async function save(kind, item) {
     kind,
     time: Math.max(Date.now(), (records.at(-1)?.time ?? 0) + 1),
     ...item,
-  });
+  }, records);
   await render();
 }
 $("#count").onsubmit = run(exclusive(async (e) => {
@@ -219,7 +226,7 @@ $("#new").onsubmit = run(exclusive(async (e) => {
 }));
 $("#undo").onclick = run(exclusive(async () => {
   if (!events.length) return;
-  await db.remove(events.at(-1).id);
+  await db.remove(events.at(-1).id,records);
   await render();
 }));
 $("#out").onclick = () => csv("conteo", [titles, ...data()]);

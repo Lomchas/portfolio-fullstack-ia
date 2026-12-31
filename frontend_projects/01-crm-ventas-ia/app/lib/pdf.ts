@@ -23,7 +23,7 @@ export function downloadQuotePDF(q: Quote, companyName: string, clientName: stri
   doc.text(`Descuento: ${q.discount}%`, 14, y); y += 7;
   doc.text(`Impuestos: ${q.tax}%`, 14, y); y += 7;
   doc.setFontSize(13);
-  doc.text(`TOTAL: $${quoteTotal(q).toFixed(2)}`, 14, y); y += 10;
+  doc.text(`TOTAL: ${quoteTotal(q).toFixed(2)} ${q.currency??"(moneda no definida)"}`, 14, y); y += 10;
   doc.setFontSize(10);
   doc.text(`Notas: ${q.notes}`, 14, y);
   doc.save(`${q.number}.pdf`);

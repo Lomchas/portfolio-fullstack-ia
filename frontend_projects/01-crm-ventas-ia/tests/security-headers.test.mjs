@@ -25,6 +25,7 @@ const LABS = [
   "abasto",
   "campo",
   "conteo",
+  "operaciones",
 ];
 const PWA = ["campo", "conteo"];
 

@@ -19,8 +19,11 @@ import Network from "./Network.vue";
 import seed from "./seed.json";
 import { plan, apply, balance, type Snapshot, type Move } from "./plan";
 import { parseInventory, template } from "./inventory";
+import { readBackup } from "./backup";
+import { parseAdjustments, reviewAdjustments, applyAdjustments, residualEnvelope, type AdjustmentEnvelope } from "./ops";
 const key = "norte-inventario-v2";
-let last = localStorage.getItem(key);
+let last: string | null = null;
+const recovery = ref(false);
 const edit = ref(false);
 const draft = ref("");
 const stores = ref<string[]>([]);
@@ -44,8 +47,9 @@ async function readFile(e: Event) {
   }
 }
 async function persist(next: Snapshot, custom: boolean) {
+  const expected = last;
   const save = () => {
-    if (localStorage.getItem(key) !== last)
+    if (expected !== last || localStorage.getItem(key) !== expected)
       throw Error(
         "El inventario cambió en otra pestaña. Recarga para revisarlo.",
       );
@@ -54,6 +58,7 @@ async function persist(next: Snapshot, custom: boolean) {
     last = serialized;
     state.value = next;
     own.value = custom;
+    recovery.value = false;
   };
   if (navigator.locks) await navigator.locks.request(key, save);
   else save();
@@ -69,7 +74,7 @@ async function replaceInventory(useExample = false) {
           [b, c, 0],
         ]);
     if (
-      (own.value || state.value.history.length) &&
+      (recovery.value || own.value || state.value.history.length || state.value.adjustments?.length) &&
       !confirm(
         "Se reemplazarán el inventario y el historial local. Exporta primero los movimientos que necesites. ¿Continuar?",
       )
@@ -108,10 +113,70 @@ const tab = ref(0),
 const busy = ref(false),
   error = ref(""),
   info = ref(false);
-if (last) {
-  const saved = JSON.parse(last);
-  state.value = saved.next;
-  own.value = saved.custom;
+try {
+  last = localStorage.getItem(key);
+  if (last !== null) {
+    const saved = readBackup(last);
+    state.value = saved.next;
+    own.value = saved.custom;
+  }
+} catch {
+  recovery.value = true;
+  error.value = "No se pudieron leer los datos guardados. Se muestra el ejemplo sin sustituir el original.";
+}
+function downloadBackup(original = false) {
+  const data = original ? last : JSON.stringify({next: state.value, custom: own.value});
+  if (data === null) return;
+  const a=document.createElement("a");
+  const url=URL.createObjectURL(new Blob([data], {type:"application/json"}));
+  a.href=url;a.download=original?"norte-original.json":"norte-respaldo.json";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+async function restoreBackup(e: Event) {
+  const input=e.target as HTMLInputElement;
+  try {
+    const file=input.files?.[0]; if(!file)return;
+    if(file.size>5_000_000)throw Error("Máximo 5 MB.");
+    const restored=readBackup(await file.text());
+    if(!confirm("¿Reemplazar el inventario e historial local con esta copia?"))return;
+    await persist(restored.next,restored.custom);
+    error.value="";edit.value=false;tab.value=1;
+  } catch(err) {error.value=String((err as Error).message);}
+  finally {input.value="";}
+}
+const proposal=shallowRef<AdjustmentEnvelope>();
+const selectedAdjustments=ref<string[]>([]);
+const adjustmentRevision=ref(0);
+const adjustmentReview=computed(()=>proposal.value?reviewAdjustments(state.value,proposal.value):[]);
+const adjustmentLabels:Record<string,string>={ready:"Listo",conflict:"Conflicto",duplicate:"Ya aplicado",unknown:"Sede/producto no encontrado",unchanged:"Sin diferencia"};
+async function loadAdjustments(e:Event){
+  const input=e.target as HTMLInputElement;
+  try{
+    const file=input.files?.[0];if(!file)return;
+    if(file.size>2*1024*1024)throw Error("Máximo 2 MiB.");
+    const before=state.value, parsed=parseAdjustments(await file.text());
+    if(before!==state.value)throw Error("Inventario cambió durante la importación.");
+    proposal.value=parsed;selectedAdjustments.value=[];adjustmentRevision.value=before.revision;error.value="";tab.value=1;edit.value=false;
+  }catch(e){error.value=(e as Error).message;}finally{input.value="";}
+}
+async function confirmAdjustments(){
+  if(!proposal.value||busy.value||recovery.value||!selectedAdjustments.value.length)return;
+  if(!confirm("¿Aplicar únicamente los ajustes seleccionados al inventario local? La diferencia quedará registrada."))return;
+  busy.value=true;
+  try{
+    const next=applyAdjustments(state.value,proposal.value,selectedAdjustments.value,adjustmentRevision.value,new Date().toISOString());
+    await persist(next,true);selectedAdjustments.value=[];adjustmentRevision.value=state.value.revision;error.value="";
+  }catch(e){error.value=(e as Error).message;}finally{busy.value=false;}
+}
+async function exportResidual(){
+  if(recovery.value||busy.value)return;
+  const before=state.value;
+  try{
+    const envelope=await residualEnvelope(before,demand.value,[...factors.value],crypto.randomUUID(),new Date().toISOString());
+    if(before!==state.value)throw Error("El inventario cambió; exporta de nuevo.");
+    const url=URL.createObjectURL(new Blob([JSON.stringify(envelope,null,2)],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="norte-necesidades-abasto.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }catch(e){error.value=(e as Error).message;}
 }
 const preview = computed(() =>
   plan(state.value, demand.value, capacity.value, factors.value),
@@ -131,7 +196,7 @@ function confirmPlan() {
   modal.value?.showModal();
 }
 async function send() {
-  if (busy.value) return;
+  if (busy.value || recovery.value) return;
   busy.value = true;
   error.value = "";
   const payload = {
@@ -246,6 +311,19 @@ function csv(moves: Move[]) {
       se venda cada unidad. Los movimientos confirmados se guardan en este
       navegador.
     </div>
+    <div v-if="recovery" class="notice" role="alert">El original está protegido. Restaura una copia o aplica un inventario explícitamente.<button @click="downloadBackup(true)" :disabled="last === null">Descargar original</button></div>
+    <div class="bar"><button class="white" @click="downloadBackup()">Copia JSON completa</button><label>Restaurar copia JSON <input type="file" accept=".json" @change="restoreBackup"/></label></div>
+    <section class="settings">
+      <h2>Integraciones locales</h2>
+      <div class="bar"><label>Importar ajustes de Conteo <input type="file" accept=".json" :disabled="recovery || busy" @change="loadAdjustments"/></label><button class="white" :disabled="recovery || busy" @click="exportResidual">Exportar faltantes actuales a Abasto</button></div>
+      <p>Las propuestas no cambian las existencias hasta que confirmes cada diferencia seleccionada. El residual usa el stock actual y la demanda simulada, no los traslados aún sin confirmar.</p>
+      <div v-if="proposal" class="scroll">
+        <table><thead><tr><th>Elegir</th><th>Sede · SKU</th><th>Producto</th><th>Esperado / actual</th><th>Contado</th><th>Diferencia</th><th>Estado</th></tr></thead>
+        <tbody><tr v-for="row in adjustmentReview" :key="row.record.id"><td><input type="checkbox" :aria-label="'Seleccionar '+row.record.product" :value="row.record.id" v-model="selectedAdjustments" :disabled="row.status!=='ready'||busy"/></td><td>{{row.record.siteId}} · {{row.record.sku}}</td><td>{{row.record.product}}</td><td>{{row.record.expected}} / {{row.current??'—'}}</td><td>{{row.record.counted}}</td><td>{{row.record.delta}}</td><td>{{adjustmentLabels[row.status]}}</td></tr></tbody></table>
+      </div>
+      <div class="bar" v-if="proposal"><button class="primary" :disabled="busy||!selectedAdjustments.length||recovery" @click="confirmAdjustments">Confirmar ajustes seleccionados</button><button class="white" @click="proposal=undefined;selectedAdjustments=[]">Cerrar revisión</button></div>
+      <details v-if="state.adjustments?.length"><summary>Historial de ajustes ({{state.adjustments.length}})</summary><div class="scroll"><table><thead><tr><th>Revisión</th><th>Sede</th><th>SKU / producto</th><th>Antes → después</th><th>Origen y fecha</th></tr></thead><tbody><tr v-for="a in state.adjustments" :key="a.id"><td>{{a.revision}}</td><td>{{a.siteId}}</td><td>{{a.sku}} / {{a.product}}</td><td>{{a.expected}} → {{a.counted}}</td><td>{{a.closureId}} · {{a.id}} · {{a.time}}</td></tr></tbody></table></div></details>
+    </section>
     <div v-if="error" class="notice">
       {{ error }} <button @click="error = ''">Cerrar</button>
     </div>
@@ -370,7 +448,7 @@ function csv(moves: Move[]) {
           </p>
           <button
             class="primary"
-            :disabled="!preview.total || busy || !!error"
+            :disabled="!preview.total || busy || !!error || recovery"
             @click="confirmPlan"
           >
             Revisar plan <ArrowRight />

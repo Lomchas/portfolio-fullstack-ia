@@ -14,7 +14,7 @@ export const seedActivities: Activity[] = [
 ];
 export const seedQuotes: Quote[] = [
   {
-    id: "q-01", leadId: "l-03", number: "COT-2026-001",
+    id: "q-01", leadId: "l-03", currency: "USD", number: "COT-2026-001",
     items: [
       { id: "qi-01", description: "Licencias CRM (10 usuarios x 12 meses)", qty: 10, price: 490 },
       { id: "qi-02", description: "Onboarding + migración", qty: 1, price: 2900 },
@@ -25,7 +25,7 @@ export const seedQuotes: Quote[] = [
     createdAt: past(2), validUntil: iso(13)
   },
   {
-    id: "q-02", leadId: "l-01", number: "COT-2026-002",
+    id: "q-02", leadId: "l-01", currency: "USD", number: "COT-2026-002",
     items: [
       { id: "qi-04", description: "Licencias CRM (12 sedes)", qty: 12, price: 290 },
       { id: "qi-05", description: "Capacitación fuerza de ventas", qty: 1, price: 900 }
@@ -33,5 +33,11 @@ export const seedQuotes: Quote[] = [
     discount: 5, tax: 19, status: "borrador",
     notes: "Borrador inicial.",
     createdAt: past(1), validUntil: iso(14)
+  },
+  {
+    id: "q-demo-cop", leadId: "l-01", currency: "COP", number: "COT-2026-003",
+    items: [{id:"qi-demo-cop",description:"Servicio piloto ficticio",qty:1,price:100000}],
+    discount:0,tax:19,status:"aprobada",notes:"Ejemplo de cobro interno, sin pago real.",
+    createdAt:past(0),validUntil:iso(15)
   }
 ];

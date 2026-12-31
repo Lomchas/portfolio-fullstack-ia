@@ -1,5 +1,6 @@
 """Local synthetic pilot. No third-party dependencies; never expose to the Internet."""
 import argparse
+import inventory
 import base64
 import hmac
 import hashlib
@@ -52,15 +53,18 @@ def open_db(path):
 
 
 def init(path):
-    """Create v3 only; older databases must be migrated explicitly to a separate copy."""
+    """Create v4 only; older databases must be migrated explicitly to a separate copy."""
     with closing(open_db(path)) as conn:
         version=conn.execute('PRAGMA user_version').fetchone()[0]
         tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not tables and version==0:
             # Explicit transaction ensures a failed fresh initialization leaves no partial schema.
-            conn.executescript('BEGIN IMMEDIATE;\n'+(BASE/'schema.sql').read_text()+'\nCOMMIT;')
-        elif version!=3:
+            conn.executescript('BEGIN IMMEDIATE;\n'+(BASE/'schema.sql').read_text()+'\n'+(BASE/'inventory.sql').read_text()+'\nCOMMIT;')
+        elif version!=4:
             raise RuntimeError(f'Database schema v{version}; use migrate --db SOURCE --output NEW before serving')
+        required={'inventory_stock','inventory_proposals','inventory_movements','inventory_audit'}
+        actual={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not required<=actual: raise RuntimeError('Incomplete v4 inventory schema')
         conn.execute('PRAGMA journal_mode=WAL')
 
 
@@ -70,9 +74,9 @@ def migrate_copy(source,destination):
     try:
         with closing(open_db(destination)) as conn:
             version=conn.execute('PRAGMA user_version').fetchone()[0]
-            if version==3:
-                raise RuntimeError('Database already v3; use backup or restore instead')
-            if version not in (0,1,2):
+            if version==4:
+                raise RuntimeError('Database already v4; use backup or restore instead')
+            if version not in (0,1,2,3):
                 raise RuntimeError('Unsupported legacy schema')
             columns={r[1] for r in conn.execute('PRAGMA table_info(incidents)')}
             # A legacy row's server receipt can only come from its original immutable report event.
@@ -81,25 +85,27 @@ def migrate_copy(source,destination):
             conn.execute('PRAGMA foreign_keys=OFF')
             conn.execute('BEGIN IMMEDIATE')
             try:
-                schema=(BASE/'schema.sql').read_text()
-                # Reuse canonical table definition to prevent fresh/migrated schema drift.
-                create=schema.split('CREATE TABLE IF NOT EXISTS incidents(',1)[1].split('\n);',1)[0]
-                conn.execute('CREATE TABLE incidents_new('+create+'\n)')
-                received='i.received_at' if 'received_at' in columns else """(SELECT e.occurred_at FROM audit_events e WHERE e.tenant_id=i.tenant_id AND e.incident_id=i.id AND e.version=1 AND e.event_type='campo.hallazgo.reportado.v1')"""
-                conn.execute(f"""INSERT INTO incidents_new(tenant_id,id,site_id,category,priority,detected_at,received_at,status,assignee,corrector,corrected_at,version,verified_at)
-                    SELECT i.tenant_id,i.id,i.site_id,i.category,i.priority,i.detected_at,{received},i.status,i.assignee,NULL,NULL,i.version,i.verified_at FROM incidents i""")
-                # Audit rows and replay payloads are intentionally untouched.
-                conn.execute('DROP TABLE incidents')
-                conn.execute('ALTER TABLE incidents_new RENAME TO incidents')
-                conn.execute('CREATE INDEX incidents_site ON incidents(tenant_id,site_id,status,id)')
-                for trigger in ('received_at_immutable','correction_immutable'):
-                    statement=schema.split('CREATE TRIGGER IF NOT EXISTS '+trigger,1)[1].split('END;',1)[0]
-                    conn.execute('CREATE TRIGGER '+trigger+statement+'END;')
+                if version<3:
+                    schema=(BASE/'schema.sql').read_text()
+                    # Reuse canonical table definition to prevent fresh/migrated schema drift.
+                    create=schema.split('CREATE TABLE IF NOT EXISTS incidents(',1)[1].split('\n);',1)[0]
+                    conn.execute('CREATE TABLE incidents_new('+create+'\n)')
+                    received='i.received_at' if 'received_at' in columns else """(SELECT e.occurred_at FROM audit_events e WHERE e.tenant_id=i.tenant_id AND e.incident_id=i.id AND e.version=1 AND e.event_type='campo.hallazgo.reportado.v1')"""
+                    conn.execute(f"""INSERT INTO incidents_new(tenant_id,id,site_id,category,priority,detected_at,received_at,status,assignee,corrector,corrected_at,version,verified_at)
+                        SELECT i.tenant_id,i.id,i.site_id,i.category,i.priority,i.detected_at,{received},i.status,i.assignee,NULL,NULL,i.version,i.verified_at FROM incidents i""")
+                    # Audit rows and replay payloads are intentionally untouched.
+                    conn.execute('DROP TABLE incidents')
+                    conn.execute('ALTER TABLE incidents_new RENAME TO incidents')
+                    conn.execute('CREATE INDEX incidents_site ON incidents(tenant_id,site_id,status,id)')
+                    for trigger in ('received_at_immutable','correction_immutable'):
+                        statement=schema.split('CREATE TRIGGER IF NOT EXISTS '+trigger,1)[1].split('END;',1)[0]
+                        conn.execute('CREATE TRIGGER '+trigger+statement+'END;')
+                inventory.install(conn,(BASE/'inventory.sql').read_text()) # no stock invented from legacy data
                 if conn.execute('PRAGMA foreign_key_check').fetchone() is not None:
                     raise RuntimeError('Migrated copy failed foreign key check')
                 if conn.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
                     raise RuntimeError('Migrated copy failed integrity check')
-                conn.execute('PRAGMA user_version=3')
+                conn.execute('PRAGMA user_version=4')
                 conn.commit()
             except Exception:
                 conn.rollback()
@@ -133,8 +139,10 @@ def sqlite_snapshot(source,destination):
             raise RuntimeError('Snapshot failed foreign key check')
         version=dest.execute('PRAGMA user_version').fetchone()[0]
         tables={row[0] for row in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if version not in (0,1,2,3) or not {'tenants','sites','actors','memberships','incidents','commands','audit_events'}<=tables:
+        if version not in (0,1,2,3,4) or not {'tenants','sites','actors','memberships','incidents','commands','audit_events'}<=tables:
             raise RuntimeError('Not a recognized pilot database')
+        if version==4 and not {'inventory_stock','inventory_proposals','inventory_movements','inventory_audit'}<=tables:
+            raise RuntimeError('Incomplete v4 inventory schema')
         dest.execute('PRAGMA journal_mode=DELETE')
         dest.close(); dest=None
     except Exception:
@@ -164,6 +172,7 @@ def seed(path):
                 for site in sites:
                     conn.execute('INSERT INTO memberships VALUES (?,?,?)',(tenant,actor,site))
                 result[f'{tenant}/{actor}']=token
+        inventory.seed(conn)
         conn.commit()
     return result
 
@@ -232,6 +241,8 @@ def event(conn,actor,row,event_type,correlation,details):
 
 
 def command(conn,actor,path,data,key,correlation):
+    if path.startswith(inventory.PREFIX+'/'):
+        return inventory.command(conn,actor,path,data,key,correlation)
     validate_uuid(key,'Idempotency-Key')
     a,t=actor['id'],actor['tenant_id']
     # Authenticate and authorize current scope before replaying an old response.
@@ -421,6 +432,8 @@ def queue_read(conn,actor,path,secret):
 
 
 def read(conn,actor,path,cursor_key):
+    if path.startswith(inventory.PREFIX+'/'):
+        return inventory.read(conn,actor,path)
     t,a=actor['tenant_id'],actor['id']
     if path==API+'/me':
         return 200,{'tenantId':t,'actorId':a,'role':actor['role']}
@@ -501,7 +514,9 @@ class Handler(BaseHTTPRequestHandler):
         assets={'/':('index.html','text/html; charset=utf-8'),
                 '/styles.css':('styles.css','text/css; charset=utf-8'),
                 '/app.mjs':('app.mjs','text/javascript; charset=utf-8'),
-                '/client.mjs':('client.mjs','text/javascript; charset=utf-8')}
+                '/client.mjs':('client.mjs','text/javascript; charset=utf-8'),
+                '/inventory.mjs':('inventory.mjs','text/javascript; charset=utf-8'),
+                '/inventory.css':('inventory.css','text/css; charset=utf-8')}
         target=assets.get(self.path)
         if target is None and self.path.startswith('/web/'):
             target=assets.get(self.path[4:] if self.path!='/web/index.html' else '/')
@@ -532,7 +547,7 @@ class Handler(BaseHTTPRequestHandler):
                 actor=identity(conn,self.headers.get('Authorization'))
                 status,result=command(conn,actor,self.path,data,self.headers.get('Idempotency-Key'),c); conn.commit()
             self.reply(status,result,c)
-        except Problem as e:
+        except (Problem,inventory.Problem) as e:
             self.rollback(conn,c)
             self.failure(c,e.status,e.error['code'])
             self.reply(e.status,{'error':e.error,'correlationId':c},c)
@@ -578,7 +593,7 @@ def main():
     if args.action=='migrate':
         if not args.output: p.error('--output is required for migrate')
         migrate_copy(args.db,args.output)
-        print('Verified v3 migrated copy written: '+args.output); return
+        print('Verified v4 migrated copy written: '+args.output); return
     if args.action in ('backup','restore'):
         if not args.output: p.error('--output is required for backup/restore')
         sqlite_snapshot(args.db,args.output)

@@ -57,3 +57,18 @@ for (const id of ["reconix", "ruta"]) {
     else assert.equal(body.matched, 0);
   });
 }
+
+// Guía conectada: prueba la entrega del HTML y de sus módulos/estilos reales.
+test("published guide and its assets", async () => {
+  const url = new URL("/lab/operaciones/index.html", origin);
+  const page = await fetch(url);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /Casos conectados/);
+  assert.match(html, /Nueve herramientas/);
+  for (const path of ["app.mjs", "manifest.mjs", "styles.css"]) {
+    const asset = await fetch(new URL(path, url));
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get("Content-Type") || "", path.endsWith(".css") ? /text\/css/ : /javascript/);
+  }
+});

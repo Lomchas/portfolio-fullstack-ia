@@ -14,7 +14,7 @@ python3 server.py serve --db pilot.sqlite
 
 El seed crea dos empresas sintéticas con dos sedes y cuatro actores por empresa. Imprime **tokens aleatorios locales solo una vez**; no copiar estos tokens en Git, URL, capturas ni archivos compartidos. Sólo almacena su SHA-256. Una base ya inicializada no se reinicializa; para volver a probar usa un archivo nuevo. El servidor escucha estrictamente en 127.0.0.1:8090 (puerto configurable), sin CORS abierto, no registra cuerpos ni credenciales. No usar el mecanismo de tokens como identidad de producción.
 
-Abre http://127.0.0.1:8090/ si el frontend está integrado. Sin la carpeta web, la API sigue disponible. El servidor sólo sirve `index.html`, `styles.css`, `app.mjs` y `client.mjs` explícitamente; ningún archivo de base o configuración.
+Abre http://127.0.0.1:8090/ si el frontend está integrado. Sin la carpeta web, la API sigue disponible. El servidor sólo sirve `index.html`, `styles.css`, `app.mjs`, `client.mjs`, `inventory.mjs` e `inventory.css` explícitamente; ningún archivo de base o configuración.
 
 - `demo-a`, `demo-b`: actores `operator` (operario), `supervisor` (supervisor), `auditor` (auditor) en `dock-1`; `other-site` (supervisor) en `dock-2`.
 - El token determina empresa, actor y rol. Las membresías de sede se verifican en el servidor. Nunca aceptar tenant del cuerpo.
@@ -69,24 +69,51 @@ Categorías: quality, safety, logistics, other. Prioridades: low, medium, high, 
 ## Verificación
 
 ```sh
-python3 -m unittest -v test_pilot test_http_hardening test_queue
+python3 -m unittest -v test_pilot test_http_hardening test_queue test_inventory
 ```
 
-Ejecuta un servidor HTTP real en loopback, base SQLite temporal en disco, dos empresas/sedes, 100 reintentos concurrentes, recuperación tras reinicio, matriz de acceso y roles, verificación separada, conflictos de versiones e idempotencia, rechazo de JSON inválido, fallo de auditoría inyectado, fecha cliente futura vs recepción de servidor, migración a copia v3 desde v0/v2 y replays antiguos, carrera de corrección versus reasignación, y backup/restore vía CLI de WAL activo con protección contra sobrescritura. El cambio, auditoría y comando confirmado están dentro de una transacción; ante fallo se revierte todo. SQLite impide cambios/borrados directos de la auditoría mediante triggers; un administrador de archivos puede modificar el esquema, **no es una garantía de inmutabilidad**.
+Ejecuta un servidor HTTP real en loopback, base SQLite temporal en disco, dos empresas/sedes, 100 reintentos concurrentes de incidentes y 100 de propuesta más 100 de aprobación de inventario, recuperación tras reinicio, matriz de acceso y roles, verificación separada, conflictos de versiones e idempotencia, rechazo de JSON inválido, fallo de auditoría inyectado, fecha cliente futura vs recepción de servidor, migración a copia v4 desde v0/v1/v2/v3 y replays antiguos, carrera de corrección versus reasignación, y backup/restore vía CLI de WAL activo con protección contra sobrescritura. El cambio, auditoría y comando confirmado están dentro de una transacción; ante fallo se revierte todo. SQLite impide cambios/borrados directos de la auditoría mediante triggers; un administrador de archivos puede modificar el esquema, **no es una garantía de inmutabilidad**.
 
 ## Tiempo de servidor y migración
 
-El esquema SQLite actual es **user_version=3**, con campos corrector/corrected_at y estado corrected. Una base anterior no arranca automáticamente; el servidor no modifica su esquema. Para migrar detener escrituras en la fuente, obtener una copia nueva consistente y trabajar sólo sobre ella:
+El esquema SQLite actual es **user_version=4**: mantiene el flujo de incidentes v3 (campos corrector/corrected_at y estado corrected) y añade inventario mediante `inventory.sql` en la misma transacción de inicialización. Una base anterior no arranca automáticamente; el servidor no modifica su esquema. Para migrar detener escrituras en la fuente, obtener una copia nueva consistente y trabajar sólo sobre ella:
 
 ```sh
-python3 server.py migrate --db pilot-v2.sqlite --output pilot-v3.sqlite
-python3 server.py serve --db pilot-v3.sqlite
+python3 server.py migrate --db pilot-v3.sqlite --output pilot-v4.sqlite
+python3 server.py serve --db pilot-v4.sqlite
 ```
 
-El comando usa SQLite Connection.backup() con validación de integridad y claves foráneas; transforma sólo el destino nuevo dentro de una transacción, comprueba invariantes y conserva bitácora, tokens, versiones y respuestas idempotentes originales. Si falla, elimina la nueva copia y no modifica la fuente. Nunca sobreescribe destinos existentes. Versiones 0/1 también admitidas si el evento original de reporte permite recuperar received_at; si no hay evidencia suficiente, se rechaza la migración. Los casos históricos cerrados conservan corrector/correctedAt nulos: el sistema anterior no registraba la declaración y no se inventa quién la hizo. Los replays antiguos se devuelven exactamente, incluso si no tienen campos nuevos; leer cola para estado actual. Las altas nuevas usan hora de servidor para receivedAt, correctedAt y verifiedAt. detectedAt queda como hora declarada del cliente, no prueba de SLA. El orden de la cola utiliza receivedAt.
+El comando usa SQLite Connection.backup() con validación de integridad y claves foráneas; transforma sólo el destino nuevo dentro de una transacción, comprueba invariantes y conserva bitácora, tokens, versiones y respuestas idempotentes originales. Si falla, elimina la nueva copia y no modifica la fuente. Nunca sobreescribe destinos existentes. También admite versiones 0–2; en v0/1, si falta received_at, se obtiene sólo del evento original de reporte; si no hay evidencia suficiente, se rechaza la migración. Los casos cerrados en v0–2 conservan corrector/correctedAt nulos: aquellas versiones no registraban la declaración y no se inventa quién la hizo. En v3 se preservan los campos de corrección ya registrados. Los replays antiguos se devuelven exactamente, incluso si no tienen campos nuevos; leer cola para estado actual. Las altas nuevas usan hora de servidor para receivedAt, correctedAt y verifiedAt. detectedAt queda como hora declarada del cliente, no prueba de SLA. El orden de la cola utiliza receivedAt.
 
-Política v3: open → assigned (supervisor) → corrected (sólo actor asignado) → closed (supervisor distinto del corrector). assigned permite reasignar con revisión actual; una corrección declarada es inmutable y no se permite reasignar/retroceder. El cierre no puede verificarse a sí mismo aunque el corrector tenga rol supervisor; cualquier nuevo comando exige revisión actual. La asignación/corrección concurrente de la misma versión admite sólo un ganador. Los eventos de declaración `campo.hallazgo.corregido.v1` registran actor, UTC y resultado; la verificación añade corrector al evento. Una corrección declarada no equivale a evidencia fotográfica ni revisión de calidad real. No hay reapertura/rectificación; casos donde se reportó mal la corrección requieren procedimiento futuro. El UI v2 no es compatible con la nueva transición: integrar la revisión frontend correspondiente antes de publicar.
+Política de incidentes introducida en v3 y conservada en v4: open → assigned (supervisor) → corrected (sólo actor asignado) → closed (supervisor distinto del corrector). assigned permite reasignar con revisión actual; una corrección declarada es inmutable y no se permite reasignar/retroceder. El cierre no puede verificarse a sí mismo aunque el corrector tenga rol supervisor; cualquier nuevo comando exige revisión actual. La asignación/corrección concurrente de la misma versión admite sólo un ganador. Los eventos de declaración `campo.hallazgo.corregido.v1` registran actor, UTC y resultado; la verificación añade corrector al evento. Una corrección declarada no equivale a evidencia fotográfica ni revisión de calidad real. No hay reapertura/rectificación; casos donde se reportó mal la corrección requieren procedimiento futuro. El flujo anterior v2 no es compatible con esta transición; utiliza la UI integrada actual.
 
+
+## Inventario transaccional v4 · propuesta y aprobación separadas
+
+El inventario tiene sus propias tablas y bitácora append-only (`inventory.sql`), sin alterar el flujo de incidentes v3. **Migrar desde v0–3 no genera stock**: la copia v4 contiene los datos y replays anteriores, con inventario vacío; no se inventan saldos ni movimientos. Utiliza una base nueva con seed explícito para el ejercicio completo. El seed sintético crea SKU-01/02/03 en cada empresa y sede, con revisión 1 y movimientos de apertura: demo-a/dock-1 cantidades 10/20/30, dock-2 suma 3 por SKU, demo-b suma 7. Cada movimiento conserva revisión antes/después, cantidad antes/después y actor. El stock es una proyección transaccional de los movimientos, no editable por endpoints libres.
+
+Todos los endpoints requieren bearer local y membresía de sede. GET:
+
+| Ruta | Parámetros | Respuesta |
+|---|---|---|
+| /api/v1/inventory/stock | siteId, sku opcional | {items:[{siteId,sku,quantity,revision}],truncated} |
+| /api/v1/inventory/proposals | siteId, status all/pending/approved/rejected | {items:[proposal],truncated} |
+| /api/v1/inventory/summary | siteId | {siteId,skuCount,unitsTotal,proposals:{pending,approved,rejected},movementCount} |
+| /api/v1/inventory/proposals/{id}/audit | supervisor/auditor | {items:[auditEvent]} |
+| /api/v1/inventory/movements | siteId, sku opcional; supervisor/auditor | {items:[movement],truncated} |
+
+Los listados tienen máximo 200 filas y truncated explícito; el resumen calcula sobre todas las filas autorizadas, no sobre una página. No hay paginación de inventario ni administración de catálogo en este piloto. No acepta tenantId del cliente ni sede fuera de membresía.
+
+POST con Idempotency-Key UUID:
+
+- /api/v1/inventory/proposals (sólo operador): {id,siteId,sku,expectedStock,expectedRevision,counted,reason}. ID estable ASCII 1–128 (p. ej. closure:index), SKU ASCII 1–64, cantidades enteras 0..1.000.000.000, revisión esperada 1..2147483647, reason count-discrepancy/damage/entry-correction. El contado debe diferir del esperado. El stock y revisión esperados deben coincidir al proponer. Devuelve 201 {proposal}, estado pending/version 1, delta, proposedBy y createdAt del servidor. No cambia stock.
+- /api/v1/inventory/proposals/{id}/approve (sólo supervisor distinto del proponente): {version}. Confirma sólo si propuesta pendiente, revisión actual y stock original siguen vigentes. Devuelve 200 {proposal,stock,movement}, estado approved/version 2. En una sola transacción actualiza stock/revisión, registra movimiento, evento y comando idempotente.
+- /api/v1/inventory/proposals/{id}/reject (sólo supervisor distinto): {version,reason}, reason stale-count/invalid-count/insufficient-evidence. Devuelve 200 {proposal}, estado rejected/version 2. No cambia stock ni genera movimiento, aunque la revisión de stock esté obsoleta.
+- Conflictos de stock devuelven 409 stock_conflict con currentStock/currentStockRevision cuando están disponibles; conflictos de propuesta devuelven 409 version_conflict o proposal_closed. Nunca reintentar con nueva clave y nuevas cifras sin recuento y aprobación. La clave de un comando confirmado retorna su respuesta original; actor/tenant/endpoint/hash validado antes del replay.
+
+Proposal incluye id,siteId,sku,expectedStock,expectedRevision,counted,delta,reason,status,version,proposedBy,createdAt,reviewedBy,reviewedAt,rejectionReason (últimos null en pendiente). Movement incluye id,proposalId (null en apertura sintética),siteId,sku,before,after,delta,revisionBefore,revisionAfter,occurredAt,actorId. Eventos inventory.adjustment.proposed/approved/rejected.v1 contienen eventId,proposalId,actorId,eventType,version,occurredAt,correlationId,details. Triggers bloquean actualización/borrado de movimientos y auditoría, modificación de atributos propuestos o estados finalizados. Un administrador de archivos aún puede alterar SQLite: no vender como auditoría inmutable certificada.
+
+Guion sintético: operador demo-a propone SKU-01 esperado 10/revisión 1, contado 12. Supervisor de otra sede/empresa no ve propuesta; auditor lee sin modificar; supervisor demo-a aprueba y saldo 12/revisión 2, movimiento +2, dos eventos. Dos propuestas sobre misma revisión pueden coexistir pendientes; al aprobar una la otra queda obsoleta, no se ajusta de nuevo; el supervisor puede rechazarla. Repetir 100 veces con la misma clave no duplica ajustes. No integrar con ERP o stock real, no publicar en Internet.
 
 ## Respaldo y restauración local
 
