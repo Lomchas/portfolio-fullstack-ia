@@ -82,8 +82,9 @@ export function backupControls(app, db, refresh, run, message, download, lock = 
     const input = section.querySelector("[data-restore]"), file = input.files[0];
     ensure(file && file.size <= MAX_BYTES,"Selecciona un archivo JSON de hasta 32 MB.");
     const rows = decodeBackup(await file.text(), app);
-    if (!confirm("Respaldo válido: "+rows.length+" registros. ¿Sustituir toda la información local?")) return;
-    await db.replaceAll(rows);
+    const expected=await db.all();
+    if (!confirm("Respaldo válido: "+rows.length+" registros. ¿Sustituir los "+expected.length+" registros locales?")) return;
+    await db.replaceAll(rows,expected);
     input.value = "";
     await refresh();
     message("Respaldo restaurado. Registros: "+rows.length);
