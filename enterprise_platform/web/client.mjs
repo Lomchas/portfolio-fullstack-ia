@@ -43,7 +43,10 @@ export function createClient(fetcher = fetch) {
     return data;
   }
   return { setToken, me: ()=>request("/me"), incidents: (filters={})=>request(incidentQuery(filters)),
-    sites:()=>request("/sites"), members:()=>request("/members"), audit:id=>request("/incidents/"+encodeURIComponent(id)+"/audit"), send: command=>request(command.path, command), clear: ()=>setToken("") };
+    sites:()=>request("/sites"), members:()=>request("/members"), audit:id=>request("/incidents/"+encodeURIComponent(id)+"/audit"),
+    inventoryStock:siteId=>request(inventoryQuery("stock",siteId)), inventoryProposals:(siteId,status="all")=>request(inventoryQuery("proposals",siteId,{status})),
+    inventorySummary:siteId=>request(inventoryQuery("summary",siteId)),inventoryMovements:siteId=>request(inventoryQuery("movements",siteId)),
+    inventoryAudit:id=>request("/inventory/proposals/"+encodeURIComponent(id)+"/audit"),send: command=>request(command.path, command), clear: ()=>setToken("") };
 }
 // Treat cursors as opaque; URLSearchParams escapes them without decoding.
 export function incidentQuery({limit, cursor, siteId, status, priority, category} = {}) {
@@ -114,4 +117,10 @@ export function createCommandState() {
     },
     reset() {ticket=undefined;pending=undefined;fresh=false;}
   };
+}
+
+export function inventoryQuery(resource,siteId,filters={}) {
+  const params=new URLSearchParams({siteId});
+  for(const [key,value] of Object.entries(filters))if(value!==undefined&&value!==null&&value!=="")params.set(key,String(value));
+  return "/inventory/"+resource+"?"+params.toString();
 }
