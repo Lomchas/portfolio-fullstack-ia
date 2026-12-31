@@ -5,7 +5,7 @@ import { seedPipelines, seedSettings, seedUsers } from "./seed";
 import { seedLeads } from "./seed-leads";
 import { seedLeads2 } from "./seed-leads2";
 import { seedActivities, seedQuotes } from "./seed-misc";
-import { readCrmStorage, writeCrmStorage, serializeCrm, storedShape, shouldPersist } from "./persistence";
+import { readCrmStorage, writeCrmStorage, serializeCrm, storedShape, shouldPersist, completeBackup, restoreCrmStorage } from "./persistence";
 
 export interface CrmState {
   users: User[];
@@ -142,6 +142,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
   const original = useRef<string | null>(null);
   const baseline = useRef("");
   const forceReset = useRef(false);
+  const changes = useRef(0);
   const setMode = useCallback((value: StorageStatus) => {
     mode.current = value; setStatus(value);
   }, []);
@@ -186,6 +187,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
       if (mode.current !== "ready") return; // Recovery must use explicit banner action.
       forceReset.current = true;
     } else if (action.type === "HYDRATE") return;
+    changes.current++;
     rawDispatch(action);
   }, []);
   const resetRecovery = () => {
@@ -194,23 +196,26 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     const result = readCrmStorage(() => localStorage, {...initialState(),hydrated:true}, sanitize);
     if (result.kind === "unavailable") { setMode("unavailable"); return; }
     expected.current = result.raw; original.current = result.raw; setHasOriginal(result.raw !== null);
-    forceReset.current = true; rawDispatch({type:"RESET_DEMO"});
+    changes.current++;forceReset.current = true; rawDispatch({type:"RESET_DEMO"});
   };
   const importBackup=async (event:React.ChangeEvent<HTMLInputElement>)=>{
     const input=event.currentTarget;
     try {
       const file=input.files?.[0];if(!file)return;
       if(file.size>5_000_000)throw Error("Máximo 5 MB.");
-      const restored=sanitize(JSON.parse(await file.text()));
+      if(mode.current==="unavailable"||mode.current==="conflict"||mode.current==="loading")throw Error("Vuelve a leer el almacenamiento antes de restaurar.");
+      const revision=changes.current, expectedRaw=expected.current;
+      const raw:unknown=JSON.parse(await file.text());
+      if(changes.current!==revision||expected.current!==expectedRaw)throw Error("El estado cambió durante la lectura; vuelve a seleccionar el archivo.");
+      if(!completeBackup(raw))throw Error("Copia incompleta o con relaciones inválidas.");
+      const restored=sanitize(raw);
       if(!restored)throw Error("Copia inválida o no compatible.");
-      const before=readCrmStorage(()=>localStorage,{...initialState(),hydrated:true},sanitize);
-      if(before.kind==="unavailable")throw Error("No se puede acceder al almacenamiento.");
       if(!window.confirm("¿Reemplazar todos los registros locales con esta copia? Descarga primero el estado actual si lo necesitas."))return;
       const serialized=serializeCrm(restored);
-      const result=writeCrmStorage(()=>localStorage,before.raw,serialized);
+      const result=restoreCrmStorage(()=>localStorage,expectedRaw,JSON.parse(serialized));
       if(result.kind!=="saved")throw Error("No se restauró: almacenamiento bloqueado o cambiado. El estado anterior sigue intacto.");
       expected.current=result.raw;original.current=result.raw;setHasOriginal(true);
-      baseline.current=serialized;setMode("ready");rawDispatch({type:"HYDRATE",state:restored});
+      changes.current++;baseline.current=serialized;setMode("ready");rawDispatch({type:"HYDRATE",state:restored});
       setBackupNotice("Copia restaurada.");
     } catch(error){setBackupNotice(error instanceof Error?error.message:"No se restauró la copia.");}
     finally{input.value="";}
