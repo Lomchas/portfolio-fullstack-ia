@@ -1,14 +1,14 @@
 # Daniel Losada · Suite de operaciones comerciales
 
-[Portafolio](https://portfolio-daniellosada.vercel.app/web-portfolio) · [Hoja de vida](https://portfolio-daniellosada.vercel.app/cv) · [Código del sitio](https://github.com/Lomchas/Portfolio) · [CRM / demos públicas anteriores](https://portfolio-fullstack-ia.vercel.app/)
+[Portafolio](https://portfolio-daniellosada.vercel.app/web-portfolio) · [Hoja de vida](https://portfolio-daniellosada.vercel.app/cv) · [Código del sitio](https://github.com/Lomchas/Portfolio) · [CRM / demos públicas](https://portfolio-fullstack-ia.vercel.app/)
 
 Suite de nueve herramientas orientadas a problemas concretos de pymes comerciales: ventas, inventario, planificación, conciliación, despacho, recepción de mercancía y turnos de operación. Incluye **tres recorridos sintéticos conectados** por archivos y un **piloto empresarial local separado** de incidencias e inventario con segregación de funciones, transacciones, revisiones y bitácora.
 
-**Estado: V6 candidato de desarrollo, no release aprobado ni despliegue nuevo verificado.** Los enlaces públicos indican las ubicaciones de las demos anteriores; no certifican que el nuevo código haya sido desplegado. Todas las cifras y clientes de los ejemplos son sintéticos. No hay clientes en producción, certificación de seguridad ni métricas comerciales verificadas. No se necesitan suscripciones o API de IA de pago para los ensayos locales.
+**Estado: V6 de demostración validada localmente; la entrega pública se verifica por commit en el [tablero de publicación](https://github.com/Lomchas/portfolio-fullstack-ia/issues/2).** Los enlaces públicos indican los puntos de entrada estables; por sí solos no certifican qué versión sirve Vercel. Todas las cifras y clientes de los ejemplos son sintéticos. No hay clientes en producción, certificación de seguridad ni métricas comerciales verificadas. No se necesitan suscripciones o API de IA de pago para los ensayos locales.
 
 ## Qué resuelve cada módulo
 
-| Área | Demo anterior | Valor y alcance del código integrado |
+| Área | Demo pública | Valor y alcance del código integrado |
 |---|---|---|
 | CRM | [Kanban](https://portfolio-fullstack-ia.vercel.app/) | Leads, etapas, actividades, cotizaciones PDF, reportes y seguimiento heurístico local, obligaciones COP y órdenes operativas exportables; sin envío ni IA generativa externa. |
 | Frontend | [Norte](https://portfolio-fullstack-ia.vercel.app/lab/norte/index.html) | Redistribuir inventario entre tres sedes con margen/capacidad, guardar movimientos, importar/exportar inventario y controlar confirmaciones obsoletas, revisar ajustes de Conteo y exportar necesidades residuales. |
@@ -32,7 +32,7 @@ Los nueve módulos son herramientas independientes; se conectan mediante archivo
 | Venta y cobros | CRM → Reconix → vista Caja de Reconix | 4 obligaciones COP por 1.190.000; 357.000 revisión confirmada y 833.000 sin revisión confirmada. La clasificación no prueba pago, efectivo ni contabilización real. |
 | Pedido y despacho | CRM → Órbita → Ruta | 3 órdenes, 9 tareas, 7 bultos; con capacidad 5, dos viajes elegidos de 5 y 2, distancias de matriz sintética 30 y 16 km. No es GPS ni entrega real. |
 
-[Ver guía interactiva en código](frontend_projects/01-crm-ventas-ia/public/lab/operaciones/index.html) y, después de arrancar localmente, abrir `http://127.0.0.1:3000/lab/operaciones/index.html`. La guía V6 no se considera publicada hasta verificar su URL en Vercel. El progreso de los pasos es manual, los resultados referencian fixtures, no telemetría de usuarios.
+[Ver guía interactiva en código](frontend_projects/01-crm-ventas-ia/public/lab/operaciones/index.html) y, después de arrancar localmente, abrir `http://127.0.0.1:3000/lab/operaciones/index.html`. Consulta el [estado de publicación](https://github.com/Lomchas/portfolio-fullstack-ia/issues/2) y, una vez verificada, la [guía pública V6](https://portfolio-fullstack-ia.vercel.app/lab/operaciones/index.html). El progreso de los pasos es manual, los resultados referencian fixtures, no telemetría de usuarios.
 
 Desde la raíz, reproducir cada escenario con Node 24:
 
@@ -50,7 +50,7 @@ node --test frontend_projects/01-crm-ventas-ia/tests/v5-vertical.test.mjs
 | V3 | Handoff de incidencias ID-only y flujo Conteo/Norte/Abasto con propuestas de ajustes, stock local revisado y reposición presupuestada. |
 | V4 | Obligaciones comerciales en CRM y revisión de conciliación/Caja en Reconix con IDs y montos COP; no se certifican pagos. |
 | V5 | Órdenes operativas desde CRM, preparación con dependencias y recursos en Órbita, exportación a Ruta con capacidad/ventanas; revisión antes de planificar. |
-| V6 (candidato) | Guía interactiva de los tres casos y una vertical local de inventario transaccional con propuesta de ajuste y aprobación independiente. Su esquema SQLite es **v4**, distinto de las versiones de entrega de la suite. |
+| V6 (validación local aprobada) | Guía interactiva de los tres casos y una vertical local de inventario transaccional con propuesta de ajuste y aprobación independiente. Su esquema SQLite es **v4**, distinto de las versiones de entrega de la suite. |
 
 Los enlaces públicos de las demos son puntos de entrada históricos. El código y las instrucciones corresponden al candidato; no afirmar que cada cambio está desplegado hasta verificar el SHA y el resultado público. El piloto empresarial sigue separado y es exclusivamente local.
 
@@ -120,7 +120,9 @@ Abre `http://127.0.0.1:8090/` e introduce un token emitido por el comando seed e
 node --test enterprise_platform/web/*.test.mjs
 ```
 
-En el checkout de integración `5a881aeaa8bb046a3684ad25da9b7a0a0069b525` se verificaron 16 pruebas Python de la vertical, 12 pruebas Node y un ensayo JavaScript contra HTTP real del piloto. Es evidencia histórica anterior: no equivale a validación V6, navegadores físicos, E2E visual, carga ni aceptación comercial. Los comandos de prueba V3–V6 deben ejecutarse sobre el SHA final; hasta entonces no se declara el gate integrado. Consulta [QA de release](docs/QA_RELEASE.md) para evidencia y pendientes.
+En el checkout de integración `5a881aeaa8bb046a3684ad25da9b7a0a0069b525` se verificaron 16 pruebas Python de la vertical, 12 pruebas Node y un ensayo JavaScript contra HTTP real del piloto. Es evidencia histórica anterior: no equivale a validación V6, navegadores físicos, E2E visual, carga ni aceptación comercial.
+
+**Gate V6, 30/12/2026:** 17/17 etapas del checkout `059969bec6da39738643b2be3ce60ad4ab76ebbb`, árbol `f89187c6fc7b4d3e8331e604d8d78306e27dc3e5` (commit compuesto `eecc4afdbfde5c9b3c8468ca0ff349273e82f34e`). 200 pruebas suite: 128 unitarias CRM/labs/CLI, 29 Python HTTP/CLI incluido cliente Node→Python real, 20 cliente piloto/modelo DOM, 13 humo HTTP de producción local incl. activos/headers de guía y 10 Norte incl. 527 escenarios. Sitio separado: 9 pruebas, build y auditoría. Total 209; cuatro auditorías npm de suite más sitio sin avisos registrados (no certificación). Medición local adicional de 100 reintentos sintéticos, 4 trabajadores: p50 9,6 ms, p95 26,732 ms, 0 errores/no idénticos; no capacidad medida de producción ni SLA. Los tests usan datos inventados y no sustituyen aceptación visual/interactiva completa; navegador cloud no accedió al piloto loopback, PWA física no verificada. Esta actualización README no cambia el árbol de código probado. [Evidencia y estado de publicación](https://github.com/Lomchas/portfolio-fullstack-ia/issues/18) · [QA de release](docs/QA_RELEASE.md) · [Aceptación V6](docs/PILOT_V6_ACCEPTANCE.md).
 
 Si tienes una base antigua v0–v3, detén escrituras y desde `enterprise_platform` migra explícitamente a un archivo nuevo; no se sobrescribe la fuente ni se generan saldos nuevos:
 
