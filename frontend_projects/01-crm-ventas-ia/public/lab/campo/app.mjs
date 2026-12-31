@@ -1,5 +1,5 @@
 import { backupControls } from "../mobile-backup.mjs";
-import { offline, database, thumbnail } from "../offline.mjs";
+import { offline, database, thumbnail, LocalConflictError } from "../offline.mjs";
 import {
   shell,
   $,
@@ -41,7 +41,7 @@ let busy = false;
 const exclusive = fn => async (...args) => {
   if (busy) throw Error("Espera a que termine la operación actual.");
   busy = true;
-  try { return await fn(...args); } finally { busy = false; }
+  try { return await fn(...args); } catch(error) { if(error instanceof LocalConflictError) { $("#resolution").close(); await refresh(); } throw error; } finally { busy = false; }
 };
 backupControls("campo",db,refresh,run,message,download,exclusive);
 const pending = (t) => t.failed && !t.closed;
@@ -80,12 +80,12 @@ $("#resolution form").onsubmit = run(exclusive(async (e) => {
     return;
   }
   // Re-read the selected record before saving the verification.
-  const current = (await db.all()).find(t=>t.id===selected?.id);
+  const current = records.find(t=>t.id===selected?.id);
   if (!current || current.closed || !current.failed) throw Error("El hallazgo ya no está abierto.");
   await db.put({
     ...current,
     closed: { reviewer, proof, date: new Date().toISOString() },
-  });
+  }, records);
   $("#resolution").close();
   await refresh();
 }));
@@ -234,7 +234,7 @@ $("#reports").onclick = run(exclusive(async (e) => {
     e.target.dataset.delete &&
     confirm("¿Eliminar esta inspección del dispositivo?")
   ) {
-    await db.remove(e.target.dataset.delete);
+    await db.remove(e.target.dataset.delete,records);
     await refresh();
   }
 }));
@@ -275,7 +275,7 @@ $("form").onsubmit = run(exclusive(async (e) => {
       notes,
       failed,
       image,
-    });
+    }, records);
     e.target.reset();
     $("#pending").checked = false;
     $("[type=search]").value = "";
