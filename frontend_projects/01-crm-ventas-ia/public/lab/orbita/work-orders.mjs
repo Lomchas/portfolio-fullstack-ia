@@ -6,10 +6,10 @@ const dateOK=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>='2000-01-
 const minutes=t=>typeof t==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(t)?+t.slice(0,2)*60 + +t.slice(3):NaN;
 export function validateWorkOrders(records){
  if(!Array.isArray(records)||records.length>9)throw Error('Máximo nueve órdenes en un plan.');
- const ids=new Set();
+ const ids=new Set(),labels=new Set();
  for(const r of records){
-  if(!r||Object.keys(r).sort().join(',')!=='acceptedDate,dueDate,id,lat,lon,quoteId,serviceMinutes,stopId,stopName,units,windowEnd,windowStart'||typeof r.quoteId!=='string'||!/^[-A-Za-z0-9:_.]{1,123}$/.test(r.quoteId)||r.id!==`work:${r.quoteId}`||r.stopId!==`stop:${r.quoteId}`||ids.has(r.id)||!dateOK(r.acceptedDate)||!dateOK(r.dueDate)||r.acceptedDate>r.dueDate||typeof r.stopName!=='string'||!/^Demo[ -]/i.test(r.stopName)||r.stopName.length>80||/[\x00-\x1f]/.test(r.stopName)||!Number.isFinite(r.lat)||Math.abs(r.lat)>90||!Number.isFinite(r.lon)||Math.abs(r.lon)>180||!Number.isInteger(r.units)||r.units<1||r.units>1e6||!Number.isInteger(r.serviceMinutes)||r.serviceMinutes<0||r.serviceMinutes>1440||!(minutes(r.windowStart)<minutes(r.windowEnd))||r.serviceMinutes>minutes(r.windowEnd)-minutes(r.windowStart))throw Error('Orden operativa inválida.');
-  ids.add(r.id);
+  if(!r||Object.keys(r).sort().join(',')!=='acceptedDate,dueDate,id,lat,lon,quoteId,serviceMinutes,stopId,stopName,units,windowEnd,windowStart'||typeof r.quoteId!=='string'||!/^[A-Za-z0-9:_.-]{1,74}$/.test(r.quoteId)||r.id!==`work:${r.quoteId}`||r.stopId!==`stop:${r.quoteId}`||ids.has(r.id)||!dateOK(r.acceptedDate)||!dateOK(r.dueDate)||r.acceptedDate>r.dueDate||typeof r.stopName!=='string'||!/^Demo parada [A-Z0-9-]{1,20}$/i.test(r.stopName)||r.stopName.trim()!==r.stopName||labels.has(r.stopName.toLowerCase())||/[\x00-\x1f]/.test(r.stopName)||!Number.isFinite(r.lat)||Math.abs(r.lat)>90||!Number.isFinite(r.lon)||Math.abs(r.lon)>180||!Number.isInteger(r.units)||r.units<1||r.units>1e6||!Number.isInteger(r.serviceMinutes)||r.serviceMinutes<0||r.serviceMinutes>720||!(minutes(r.windowStart)<minutes(r.windowEnd))||r.serviceMinutes>minutes(r.windowEnd)-minutes(r.windowStart))throw Error('Orden operativa inválida.');
+  ids.add(r.id);labels.add(r.stopName.toLowerCase());
  }
  if(new Set(records.map(r=>r.dueDate)).size>1)throw Error('El plan requiere una única fecha de entrega.');
  return records;
@@ -30,7 +30,7 @@ export function inspectWorkPlan(state){
  return {rows:timeline,orders:results};
 }
 export function previewWorkOrders(state,input){
- inspectWorkPlan(state);const envelope=parseEnvelope(input,{kind:'work-orders',source:'crm'});validateWorkOrders(envelope.records);
+ inspectWorkPlan(state);const envelope=parseEnvelope(input,{kind:'work-orders',source:'crm'});if(!envelope.records.length)throw Error("Selecciona al menos una orden.");validateWorkOrders(envelope.records);
  const merged=mergeById(state.orders,envelope.records);validateWorkOrders(merged.records);
  if(!merged.added)return {...merged,state};
  const next={...emptyWorkPlan(),orders:merged.records,start:merged.records.map(o=>o.acceptedDate).sort().at(-1),tasks:template(merged.records)};
