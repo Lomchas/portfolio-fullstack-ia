@@ -208,10 +208,10 @@ class PilotTest(unittest.TestCase):
 
     def test_explicit_migration_preserves_source_and_history(self):
         # Build actual legacy schema using revision-controlled fixture, not reverse-altering v3.
-        for version in (0,2):
+        for version in (0,1,2):
             with self.subTest(version=version):
                 source=str(Path(self.temp.name)/f'legacy{version}.sqlite')
-                dest=str(Path(self.temp.name)/f'v3-{version}.sqlite')
+                dest=str(Path(self.temp.name)/f'v4-{version}.sqlite')
                 legacy=open_db(source)
                 legacy.executescript((Path(__file__).parent/'fixtures/schema_v0.sql').read_text())
                 current=open_db(self.db)
@@ -227,6 +227,8 @@ class PilotTest(unittest.TestCase):
                 key=str(uuid4()); old_payload={'incident':{'id':id_,'status':'closed','version':3}}
                 old_command={'version':2,'result':'corrected'}
                 legacy.execute('INSERT INTO commands VALUES (?,?,?,?,?,?,?)',('demo-a','supervisor',key,f'/api/v1/findings/{id_}/verify',sha(canonical(old_command)),200,canonical(old_payload)))
+                if version==1:
+                    legacy.execute('PRAGMA user_version=1')
                 if version==2:
                     legacy.execute('ALTER TABLE incidents ADD COLUMN received_at TEXT')
                     legacy.execute('UPDATE incidents SET received_at=?',(stamp,))
@@ -241,12 +243,13 @@ class PilotTest(unittest.TestCase):
                 duplicate=subprocess.run([sys.executable,tool,'migrate','--db',source,'--output',dest],capture_output=True,text=True,timeout=15)
                 self.assertNotEqual(duplicate.returncode,0)
                 migrated=open_db(dest)
-                self.assertEqual(migrated.execute('PRAGMA user_version').fetchone()[0],3)
+                self.assertEqual(migrated.execute('PRAGMA user_version').fetchone()[0],4)
+                self.assertEqual(migrated.execute('SELECT count(*) FROM inventory_stock').fetchone()[0],0)
                 self.assertEqual(migrated.execute('SELECT corrector,corrected_at,received_at FROM incidents').fetchone()[:],(None,None,stamp))
                 self.assertEqual(migrated.execute('SELECT count(*) FROM audit_events').fetchone()[0],3)
                 self.assertEqual(migrated.execute('SELECT response FROM commands').fetchone()[0],canonical(old_payload))
                 migrated.close()
-                # Test legacy replay and current state through an actual v3 HTTP server.
+                # Test legacy replay and current state through an actual v4 HTTP server.
                 fixture=make_server(dest,0); thread=threading.Thread(target=fixture.serve_forever,daemon=True); thread.start()
                 origin=self.origin
                 try:

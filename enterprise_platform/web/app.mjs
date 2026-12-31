@@ -5,6 +5,28 @@ const labels = {quality:"Calidad",safety:"Seguridad",logistics:"Logística",othe
 const flow = createCommandState();
 let user, incidents = [], epoch = 0, queueRevision = 0, page = 1, nextCursor = null, totals = null;
 const pageSize = 50;
+let inventory, allowedSites=[], activeView="incidents", openingInventory=false;
+function navState(){
+ const locked=flow.snapshot.busy||!!flow.snapshot.pending||openingInventory||!!inventory?.snapshot.busy||!!inventory?.snapshot.pending;
+ $("nav-incidents").disabled=locked; $("nav-inventory").disabled=locked;
+}
+function setView(view){
+ activeView=view; $("incident-view").hidden=view!=="incidents";$("inventory-view").hidden=view!=="inventory";$("refresh").hidden=view==="inventory";
+ $("workspace-title").textContent=view==="inventory"?"Control de inventario":"Seguimiento de hallazgos";
+ for(const [id,mode] of [["nav-incidents","incidents"],["nav-inventory","inventory"]]){$(id).setAttribute("aria-pressed",String(view===mode));$(id).className=view===mode?"":"secondary";}
+ navState();
+}
+async function openInventory(){
+ if(!user||activeView==="inventory"||flow.snapshot.busy||flow.snapshot.pending||openingInventory)return;
+ const before=epoch;openingInventory=true;navState();
+ try{const mod=await import("/inventory.mjs");if(before!==epoch)return;
+  inventory??=mod.createInventoryPanel($("inventory-view"),client,user,allowedSites,{onAuth:()=>logout("Sesión vencida. Inicia sesión de nuevo."),onState:navState});
+  setView("inventory");await inventory.load();
+ }catch(e){if(before===epoch)notice("No se pudo abrir Inventario. "+errorMessage(e),true);}
+ finally{if(before===epoch){openingInventory=false;navState();}}
+}
+function openIncidents(){if(!user||activeView==="incidents"||inventory?.snapshot.busy||inventory?.snapshot.pending)return;setView("incidents");loadPage();}
+
 const filterIds = ["filter","filter-site","filter-priority","filter-category"];
 function selectedFilters() {
   return {limit:pageSize,status:$("filter").value||"all",siteId:$("filter-site").value,
@@ -34,11 +56,11 @@ function displayPending() {
   $("queue-stale").hidden=fresh;
   for(const key of ["open","assigned","corrected","closed","critical"])
     $(key+"-count").textContent=fresh?(totals?.[key==="critical"?"criticalActive":key]??"—"):"—";
-  $("refresh").disabled=busy||!!pending; $("login-form").querySelector("button").disabled=busy;
+  navState();$("refresh").disabled=busy||!!pending; $("login-form").querySelector("button").disabled=busy;
 }
 function finish(ticket) { flow.finish(ticket);displayPending(); }
 function logout(message="Sesión cerrada.") {
-  epoch++; client.clear();flow.reset();user=undefined;incidents=[];totals=null;page=1;nextCursor=null;queueRevision++;resetFilters();
+  epoch++; inventory?.clear();inventory=undefined;allowedSites=[];openingInventory=false;client.clear();flow.reset();user=undefined;setView("incidents");incidents=[];totals=null;page=1;nextCursor=null;queueRevision++;resetFilters();
   $("token").value=""; $("site").value=""; $("detected").value=localStamp();
   $("workspace").hidden=true; $("login-panel").hidden=false;
   $("audit-panel").hidden=true;$("audit-events").replaceChildren();$("audit-title").textContent="Historial de auditoría";
@@ -202,6 +224,7 @@ $("login-form").addEventListener("submit",async event=>{
     user=identity;
     const results=await Promise.allSettled([client.sites(),client.members()]);
     if(before!==epoch)return;
+    allowedSites=results[0].status==="fulfilled"&&Array.isArray(results[0].value.items)?results[0].value.items.filter(x=>typeof x==="string"):[];
     for(const [i, id] of ["site-options","member-options"].entries()) {
       const values=results[i].status==="fulfilled" ? results[i].value.items : [];
       $(id).replaceChildren(...(Array.isArray(values)?values.filter(x=>typeof x==="string").map(x=>{const option=el("option");option.value=x;return option;}):[]));
@@ -216,7 +239,9 @@ $("login-form").addEventListener("submit",async event=>{
     }
   } finally {if(before===epoch)finish(ticket);}
 });
-$("logout").addEventListener("click",()=>{const {pending,busy}=flow.snapshot;if(!(pending||busy)||confirm("¿Cerrar sesión sin recuperar la operación? Revisa el listado al volver."))logout();});
+$("logout").addEventListener("click",()=>{const {pending,busy}=flow.snapshot;if(!(pending||busy||inventory?.snapshot.pending||inventory?.snapshot.busy)||confirm("¿Cerrar sesión sin recuperar la operación? Revisa el listado al volver."))logout();});
+$("nav-inventory").addEventListener("click",openInventory);
+$("nav-incidents").addEventListener("click",openIncidents);
 $("refresh").addEventListener("click",()=>loadPage());
 $("first-page").addEventListener("click",()=>loadPage());
 $("next-page").addEventListener("click",()=>{if(nextCursor&&flow.snapshot.fresh)return loadPage(nextCursor,page+1);});

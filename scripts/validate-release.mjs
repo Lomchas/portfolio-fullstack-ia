@@ -90,7 +90,7 @@ async function step(name,command,args,cwd,extraEnv={},timeoutMs=300000) {
 }
 const skip=(name,reason)=>record(name,'SKIP',Date.now(),{error:reason});
 async function trackedCopy() {
-  const roots=['frontend_projects/01-crm-ventas-ia/','frontend_projects/02-norte/','enterprise_platform/'];
+  const roots=['frontend_projects/01-crm-ventas-ia/','frontend_projects/02-norte/','enterprise_platform/','docs/'];
   for(const relative of git('ls-files','-z').split('\0')){
     if(!roots.some(p=>relative.startsWith(p))) continue;
     if(/(^|\/)\.env(?:\.|$)/.test(relative) && !relative.endsWith('.env.example')) throw new Error(`Archivo .env secreto trazado: ${relative}`);

@@ -5,6 +5,7 @@
   <meta name="color-scheme" content="dark light">
   <title>Campo · Guardia | Operaciones</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/inventory.css">
   <script type="module" src="/app.mjs"></script>
 </head>
 <body>
@@ -18,7 +19,9 @@
       <p class="help">No ingreses credenciales corporativas ni información real. Solicita el token de prueba mostrado por el servicio local.</p>
     </section>
     <section id="workspace" hidden>
-      <div class="topline"><div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1>Seguimiento de hallazgos</h1><p id="identity"></p></div><div class="actions"><button id="refresh" class="secondary" type="button">Actualizar</button><button id="logout" class="secondary" type="button">Cerrar sesión</button></div></div>
+      <div class="topline"><div><p class="eyebrow">CENTRO DE OPERACIONES</p><h1 id="workspace-title">Seguimiento de hallazgos</h1><p id="identity"></p></div><div class="actions"><button id="refresh" class="secondary" type="button">Actualizar</button><button id="logout" class="secondary" type="button">Cerrar sesión</button></div></div>
+      <nav class="inventory-nav" aria-label="Módulos de operaciones"><button id="nav-incidents" type="button" aria-pressed="true">Campo · Guardia</button><button id="nav-inventory" type="button" aria-pressed="false" class="secondary">Inventario</button></nav>
+      <section id="incident-view">
       <p class="help">Totales del ámbito autorizado y filtros actuales, no sólo de la página.</p><dl class="metrics" aria-label="Totales del ámbito autorizado y filtros actuales"><div class="card"><dt>Abiertos</dt><dd id="open-count">0</dd></div><div class="card"><dt>Asignados</dt><dd id="assigned-count">0</dd></div><div class="card"><dt>Por verificar</dt><dd id="corrected-count">0</dd></div><div class="card"><dt>Verificados</dt><dd id="closed-count">0</dd></div><div class="card accent"><dt>Críticos activos</dt><dd id="critical-count">0</dd></div></dl>
       <div class="layout">
         <section class="card" id="create-panel" hidden>
@@ -44,6 +47,8 @@
       </div>
       <section id="audit-panel" class="card audit-panel" aria-labelledby="audit-title" hidden><div class="bar"><h2 id="audit-title" tabindex="-1">Historial de auditoría</h2><button id="audit-close" type="button" class="secondary">Cerrar historial</button></div><p class="help">Eventos registrados por el servidor. Consulta de solo lectura.</p><ol id="audit-events"></ol></section>
       <section id="pending" class="card pending" hidden><h2>Operación sin confirmación</h2><p id="pending-detail"></p><p class="help">La respuesta se perdió o el servicio no pudo confirmar. El reintento conserva el mismo ID y los datos enviados. Recargar la página elimina esta sesión; primero intenta recuperar la operación.</p><div class="actions"><button id="retry" type="button">Reintentar exactamente</button><button id="cancel-pending" class="secondary" type="button">Descartar y revisar listado</button></div></section>
+      </section>
+      <section id="inventory-view" hidden aria-label="Inventario local"></section>
     </section>
     <section id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></section>
     <section id="error-notice" class="notice error" role="alert" aria-atomic="true"></section>

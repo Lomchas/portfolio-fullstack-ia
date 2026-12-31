@@ -20,7 +20,7 @@ Opciones: `--cache DIR` conserva/reutiliza la caché fuera del sandbox temporal,
 
 Etapas:
 
-1. Verificación de SHA y versiones; copia únicamente archivos trazados de ambos frontends y el piloto a directorio temporal, no exporta `.env` reales.
+1. Verificación de SHA y versiones; copia únicamente archivos trazados de ambos frontends, el piloto y `docs/` a directorio temporal para comprobar también los enlaces de evidencia; no exporta `.env` reales.
 2. Unit tests CRM/laboratorios/CLI (todos `tests/*.test.mjs`, excepto los casos de seguridad HTTP que requieren servidor); descubrimiento automático Python con `unittest discover -v` del piloto, incluidas las pruebas HTTP, transporte y persistencia SQLite con datos sintéticos y puertos locales dinámicos; enumeración ordenada de todos los `web/*.test.mjs` del piloto, compatible con Windows sin expansión de glob de shell. Los logs informan los casos ejecutados; no se fija una cantidad de pruebas.
 3. Instalación desde lockfile con `npm ci --ignore-scripts` (no scripts de instalación, auditoría/fund automáticos ni credenciales de la aplicación), typecheck, lint, build CRM. Servidor de producción local `127.0.0.1`, puerto temporal, comprobación raíz y `/leads`, smoke de las demos y endpoints; si existe `tests/security-headers.test.mjs`, se ejecuta también contra el mismo servidor con `DEMO_ORIGIN`, nunca como prueba unitaria sin servidor. El proceso se cierra al terminar.
 4. Instalación limpia Norte, tests, compilación y comparación byte a byte del `dist/index.html` generado con el HTML trazado en CRM. Si difiere, revisar y regenerar el artefacto desde fuente; el script nunca modifica el artefacto por sí solo.
