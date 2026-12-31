@@ -36,6 +36,8 @@ const demo = {
 import { readFile } from "../csv.mjs";
 import { reconcile } from "./engine.mjs";
 import { readBackendJSON, restoreReconix, reconixSnapshot } from "../backend-session.mjs";
+import { prepareReceivables, reviewReceivables, collectionReviewEnvelope, REVIEW_STATUS } from "./receivables.mjs";
+import { OPS_MAX_BYTES } from "../ops-envelope.mjs";
 shell(
   "Caja",
   "Compara banco y contabilidad. Los archivos se procesan en tu navegador. Guarda una sesión JSON antes de recargar para retomar el trabajo.",
@@ -49,28 +51,64 @@ let batch = demo,
   decisions = [],
   log = [],
   source = "Ejemplo · Cierre de caja",
-  result;
+  result,
+  crmEnvelope = null;
 $("#app").innerHTML =
-  `<div class="bar tools"><h2 id="source"></h2><div class="bar"><button class="secondary" id="demo">Ejemplo</button><button id="load">Importar dos CSV</button><button class="secondary" id="saveSession">Guardar sesión JSON</button><label>Restaurar sesión<input type="file" id="restoreSession" accept=".json,application/json"></label></div></div>
+  `<div class="bar tools"><h2 id="source"></h2><div class="bar"><button class="secondary" id="demo">Ejemplo</button><button id="load">Importar dos CSV</button><label>Importar obligaciones CRM<input id="importCRM" type="file" accept=".json,application/json"></label><button class="secondary" id="saveSession">Guardar sesión JSON</button><label>Restaurar sesión<input type="file" id="restoreSession" accept=".json,application/json"></label></div></div>
 <dialog id="files"><h2>Preparar conciliación</h2><p>CSV con cabeceras, separado por coma, punto y coma o tabulador. Usa fecha AAAA-MM-DD y pesos enteros con signo. Hasta 1.000 filas por lado.</p><form>${sides.map((s, i) => "<label>" + labels[i] + '<input type="file" accept=".csv" required id="' + s + '"></label><div class="mapping" id="map' + s + '"></div>').join("")}<p id="issue" role="alert"></p><div class="bar"><button type="button" class="secondary" id="cancel">Cancelar</button><button>Comparar</button></div></form></dialog>
 <div class="metrics"></div><section class="panel"><div class="bar"><h2>Movimientos del banco</h2><div class="bar"><label>Margen de fecha <select id="days" style="width:auto">${Array.from({ length: 8 }, (_, i) => '<option value="' + i + '">± ' + i + " d</option>").join("")}</select></label><label><input type="checkbox" id="filter"> Solo pendientes</label></div></div><div class="track"><i></i></div><div class="scroll" id="rows"></div></section>
 <div class="grid"><section class="panel"><h2>Libro sin conciliar</h2><div id="open"></div></section><section class="panel"><h2>Control de revisión</h2><p>El saldo es banco menos libro. Un saldo de cero no descarta duplicados. Solo se permite asignar una vez cada asiento con la misma referencia normalizada e importe dentro del margen de fecha.</p><div id="trail"></div><div class="bar"><button id="out">Informe CSV</button><button id="audit" class="secondary">Registro JSON</button></div></section></div>
-<details><summary>Plantillas y contrato de API</summary><p>La API POST /api/v1/reconix admite bank, ledger, days y decisions. Para probarla usa únicamente datos ficticios.</p><div class="bar"><button id="bankCSV">Banco CSV</button><button id="ledgerCSV">Libro CSV</button><button id="example">Ejemplo JSON</button></div></details>
+<section id="crmReview" class="panel" hidden><div class="bar"><h2>Revisión de obligaciones CRM</h2><button id="exportReview">Exportar revisión JSON</button></div><p>Informe local de cruces, no comprobante de pago ni asiento contable. Los importes distintos no se concilian automáticamente.</p><div class="scroll" id="crmRows"></div></section><dialog id="crmPreview"><h2>Confirmar reemplazo del libro</h2><p id="crmSummary"></p><div class="scroll" id="crmPreviewRows"></div><p>Conservarás el extracto bancario; se descargará una copia de la sesión previa y las decisiones se reiniciarán.</p><div class="bar"><button id="crmCancel" class="secondary">Cancelar</button><button id="crmConfirm">Guardar copia y reemplazar libro</button></div></dialog><details><summary>Plantillas y contrato de API</summary><p>La API POST /api/v1/reconix admite bank, ledger, days y decisions. Para probarla usa únicamente datos ficticios.</p><div class="bar"><button id="bankCSV">Banco CSV</button><button id="ledgerCSV">Libro CSV</button><button id="example">Ejemplo JSON</button></div></details>
 <dialog id="review"><h2>Resolver ambigüedad</h2><p id="target"></p><form id="verify"><label>Asiento contable<select id="choice" required></select></label><label>Motivo<input id="reason" minlength="4" maxlength="200" required placeholder="Ej. Soporte de caja 247"></label><p id="warning"></p><div class="bar"><button type="button" class="secondary" id="back">Cancelar</button><button>Confirmar cruce</button></div></form></dialog>`;
 const files = {};
+function sessionSnapshot() {
+  return {...reconixSnapshot(batch, decisions, log), ...(crmEnvelope ? {receivables:crmEnvelope}:{})};
+}
 $("#saveSession").onclick = run(() =>
-  download("reconix-sesion.json", JSON.stringify(reconixSnapshot(batch, decisions, log), null, 2)));
+  download("reconix-sesion.json", JSON.stringify(sessionSnapshot(), null, 2)));
+let pendingCRM=null;
+$("#importCRM").onchange=run(async(e)=>{
+  try {
+    const file=e.target.files[0];
+    if(!file || file.size>OPS_MAX_BYTES) throw Error("Selecciona obligaciones CRM JSON de hasta 2 MiB");
+    const next=prepareReceivables(await file.text(),batch);
+    pendingCRM=next;
+    $("#crmSummary").textContent=next.batch.ledger.length+" obligaciones · "+money(next.result.totals.ledger)+" · "+next.batch.bank.length+" movimientos del banco conservados";
+    $("#crmPreviewRows").innerHTML=table(["ID","Fecha","Referencia","Valor COP"],next.batch.ledger.map(r=>[r.id,r.date,r.ref,money(r.amount)]));
+    $("#crmPreview").showModal();
+  } finally {e.target.value="";}
+});
+$("#crmCancel").onclick=()=>$("#crmPreview").close();
+$("#crmPreview").onclose=()=>{pendingCRM=null;};
+$("#crmConfirm").onclick=run(()=>{
+  if(!pendingCRM) throw Error("No hay lote para importar");
+  // Revalidate before replacing state and preserve the old snapshot first.
+  const next=prepareReceivables(pendingCRM.envelope,batch);
+  download("reconix-respaldo-previo.json",JSON.stringify(sessionSnapshot(),null,2));
+  batch=next.batch; result=next.result; decisions=[]; log=[]; crmEnvelope=next.envelope;
+  source="Obligaciones CRM · Revisión local";
+  $("#days").value=batch.days; $("#crmPreview").close(); show();
+});
+$("#exportReview").onclick=run(()=>{
+  if(!crmEnvelope) throw Error("Importa primero las obligaciones CRM");
+  const envelope=collectionReviewEnvelope(crmEnvelope,batch,decisions,{id:crypto.randomUUID(),createdAt:new Date().toISOString()});
+  download("revision-cobros.json",JSON.stringify(envelope,null,2));
+});
 $("#restoreSession").onchange = run(async (e) => {
   try {
-    const next = restoreReconix(await readBackendJSON(e.target.files[0]));
+    const snapshot = await readBackendJSON(e.target.files[0]);
+    const next = restoreReconix(snapshot);
+    const imported = snapshot.receivables === undefined ? null : prepareReceivables(snapshot.receivables,next.batch).envelope;
+    if(imported) reviewReceivables(imported,next.batch,next.decisions);
     if (!confirm("¿Restaurar esta sesión y reemplazar el lote actual?")) return;
     ({batch, decisions, log, result} = next);
+    crmEnvelope=imported;
     source = "Sesión restaurada · Historial local no autenticado";
     $("#days").value = batch.days;
     show();
   } finally { e.target.value = ""; }
 });
-function reset(next, label) {
+function reset(next, label, keepCRM = null) {
   const checked = reconcile(next);
   if (
     log.length &&
@@ -80,6 +118,7 @@ function reset(next, label) {
   decisions = [];
   log = [];
   batch = next;
+  crmEnvelope = keepCRM;
   source = label;
   result = checked;
   $("#days").value = next.days;
@@ -157,11 +196,14 @@ $("#cancel").onclick = () => $("#files").close();
 $("#load").onclick = () => $("#files").showModal();
 $("#demo").onclick = () => reset(demo, "Ejemplo · Cierre de caja");
 $("#days").onchange = () => {
-  if (!reset({ ...batch, days: +$("#days").value }, source))
+  if (!reset({ ...batch, days: +$("#days").value }, source, crmEnvelope))
     $("#days").value = batch.days;
 };
 $("#filter").onchange = show;
 function show() {
+  $("#crmReview").hidden=!crmEnvelope;
+  $("#crmRows").innerHTML=crmEnvelope ? table(["Obligación","Referencia","Valor COP","Estado"],
+    reviewReceivables(crmEnvelope,batch,decisions).records.map(r=>[r.id,r.ref,money(r.amount),REVIEW_STATUS[r.status]])):"";
   $("#source").textContent = source;
   $(".metrics").innerHTML =
     card("Cruces confirmados", result.matched + " / " + result.rows.length) +
