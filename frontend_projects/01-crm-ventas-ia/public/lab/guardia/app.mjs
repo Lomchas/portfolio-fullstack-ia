@@ -87,8 +87,8 @@ mount(
       const raw=$("textarea").value,param=$("#param").valueAsNumber;
       const policy=Object.fromEntries(["alta","media","baja"].map(k=>[k,$(`[name="${k}"]`).value]));
       const result=previewCampo(raw,text,param,policy);preview={raw,result};
-      $("#campo-preview").innerHTML=`<p>${result.added} nuevos; ${result.duplicates} repetidos. Los nuevos quedarán abiertos y sin asignar.</p>`+table(["ID","Prioridad","Minutos"],result.incoming.map(n=>[n.id,n.prioridad,n.minutos]));
-      apply.disabled=!result.added;
+      $("#campo-preview").innerHTML=`<p>${result.added} nuevos; ${result.updated} antigüedades actualizadas; ${result.duplicates} repetidos; ${result.stale} desactualizados ignorados. Los nuevos quedarán abiertos y sin asignar.</p>`+table(["ID","Prioridad","Minutos"],result.incoming.map(n=>[n.id,n.prioridad,n.minutos]));
+      apply.disabled=!result.added&&!result.updated;
     });
     apply.onclick=run(()=>{
       if(!preview||preview.raw!==$("textarea").value)throw Error("El lote cambió; revisa nuevamente.");
