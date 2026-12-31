@@ -34,11 +34,17 @@ Verificación manual: en Guardia carga un lote, asigna a Ana un incidente abiert
 
 ## Guardia
 
+[Guía independiente de Guardia: políticas, CLI, entrega y pruebas](../docs/proyectos/guardia.md)
+
+
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/guardia/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/guardia)
 
 Clasificación de incidencias por equipo y plazo. Importa la plantilla, cambia el umbral y asigna los casos. Exporta el turno por equipo o estado. La CLI exporta alertas con plazos predeterminados o con `--policy`. Los duplicados idénticos se omiten y los contradictorios invalidan el lote. No envía mensajes.
 
 ## Abasto
+
+[Guía independiente de Abasto: algoritmo, presupuesto, CLI y escenario residual](../docs/proyectos/abasto.md)
+
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/abasto/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/abasto)
 
