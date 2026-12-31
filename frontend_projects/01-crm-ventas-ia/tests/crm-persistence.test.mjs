@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readCrmStorage, writeCrmStorage, serializeCrm, storedShape, shouldPersist, STORAGE_KEY} from "../app/lib/persistence.ts";
+import {readCrmStorage, writeCrmStorage, serializeCrm, storedShape, shouldPersist, STORAGE_KEY, completeBackup, restoreCrmStorage} from "../app/lib/persistence.ts";
 
 function storage(raw, failWrite=false) {
   let value=raw, writes=0;
@@ -57,4 +57,27 @@ test("structurally unsafe records and nested fields rejected",()=>{
   assert.equal(storedShape({...base,settings:{tags:"bad"}}),false);
   assert.equal(storedShape({...base,quotes:[{items:"invalid"}]}),false);
   assert.equal(storedShape({...base,leads:[{id:"only-id",tags:[]}]}),false);
+});
+
+const validBackup=()=>({
+ users:[{id:"u",name:"User",role:"admin",email:"test@example.invalid",avatarColor:"blue"}],
+ pipelines:[{id:"p",name:"Sales",description:"Demo",stages:[{id:"s",name:"New",color:"blue",probability:10,order:0}]}],
+ leads:[{id:"l",name:"Contact",company:"Demo",email:"",phone:"",value:10,currency:"COP",pipelineId:"p",stageId:"s",status:"open",ownerId:"u",tags:[],source:"",expectedClose:"",createdAt:"2027-01-01",updatedAt:"2027-01-01"}],
+ activities:[{id:"a",leadId:"l",type:"nota",title:"Test",detail:"",date:"2027-01-01",done:false,createdBy:"u"}],
+ quotes:[{id:"q",leadId:"l",number:"Q1",items:[{id:"i",description:"Item",qty:1,price:10}],discount:0,tax:0,status:"borrador",notes:"",createdAt:"2027-01-01",validUntil:"2027-02-01"}],
+ settings:{companyName:"Demo",currency:"COP",lossReasons:[],tags:[],activePipelineId:"p",activeRole:"admin",activeUserId:"u"}
+});
+test("full backups round trip without dropping relationships",()=>{
+ const backup=validBackup(),s=storage("old");assert.equal(completeBackup(backup),true);
+ assert.equal(restoreCrmStorage(s.access,"old",backup).kind,"saved");assert.deepEqual(JSON.parse(s.raw),backup);
+});
+test("incomplete and orphaned backups reject without writing",()=>{
+ for(const alter of [b=>delete b.activities,b=>delete b.settings.tags,b=>b.leads[0].stageId="missing",b=>b.activities[0].createdBy="missing",b=>b.quotes[0].leadId="missing",b=>b.users.push(b.users[0])]){
+   const b=validBackup(),s=storage("original");alter(b);assert.equal(completeBackup(b),false);
+   assert.throws(()=>restoreCrmStorage(s.access,"original",b));assert.equal(s.writes,0);assert.equal(s.raw,"original");
+ }
+});
+test("restore rejects changes since file reading began",()=>{
+ const b=validBackup(),s=storage("original");s.external("later-tab");assert.equal(restoreCrmStorage(s.access,"original",b).kind,"conflict");
+ assert.equal(s.raw,"later-tab");assert.equal(s.writes,0);
 });
