@@ -1,3 +1,4 @@
+import { validReceivables } from "./receivables.ts";
 /** Persistencia exclusivamente local. Nunca escribe durante hidratación. */
 export const STORAGE_KEY = "crm-ia-v1";
 
@@ -53,14 +54,14 @@ export function storedShape(value: unknown): boolean {
     p.stages.every((s:unknown)=>fields(s,["id","name","color"],["probability","order"])))) return false;
   if (!Array.isArray(leads)||!leads.every(l=>fields(l,["id","name","company","email","phone","currency","pipelineId","stageId","status","ownerId","source","expectedClose","createdAt","updatedAt"],["value"])&&stringList(l.tags))) return false;
   if (activities !== undefined && (!Array.isArray(activities)||!activities.every(a=>fields(a,["id","leadId","type","title","detail","date","createdBy"])&&typeof a.done==="boolean"))) return false;
-  if (quotes !== undefined && (!Array.isArray(quotes)||!quotes.every(q=>fields(q,["id","leadId","number","status","notes","createdAt","validUntil"],["discount","tax"])&&Array.isArray(q.items)&&q.items.every((i:unknown)=>fields(i,["id","description"],["qty","price"]))))) return false;
+  if (quotes !== undefined && (!Array.isArray(quotes)||!quotes.every(q=>fields(q,["id","leadId","number","status","notes","createdAt","validUntil"],["discount","tax"])&&(q.currency===undefined||typeof q.currency==="string")&&Array.isArray(q.items)&&q.items.every((i:unknown)=>fields(i,["id","description"],["qty","price"]))))) return false;
   if (value.settings !== undefined) {
     if(!record(value.settings)) return false;
     const s=value.settings;
     for(const key of ["companyName","currency","activePipelineId","activeRole","activeUserId"]) if(key in s && typeof s[key]!=="string") return false;
     for(const key of ["lossReasons","tags"]) if(key in s && !stringList(s[key])) return false;
   }
-  return true;
+  return validReceivables(value);
 }
 
 
