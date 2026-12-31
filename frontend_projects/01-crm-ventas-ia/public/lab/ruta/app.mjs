@@ -10,6 +10,7 @@ import {
   download,
 } from "../shared.mjs";
 import { solveRoute } from "./engine.mjs";
+import { readBackendJSON, restoreRoute } from "../backend-session.mjs";
 import { readFile } from "../csv.mjs";
 const sample = [
   ["Base", 6.25, -75.622],
@@ -56,7 +57,7 @@ shell(
 );
 $("#app").innerHTML =
   `<div class="metrics"></div><div class="grid route"><section class="panel"><div class="bar"><h2>Manifiesto</h2><button class="secondary" id="sample">Ejemplo</button></div>
-<details><summary>Cargar paradas y distancias</summary><p>La primera fila de datos es la base. Usa punto decimal y hasta 12 destinos. La matriz opcional indica los km desde cada fila hacia cada columna en el mismo orden.</p><div class="bar"><button id="template" class="secondary">Paradas CSV</button><button id="square" class="secondary">Matriz CSV</button></div><label>Paradas<input type="file" accept=".csv" id="list"></label><label>Matriz vial<input type="file" accept=".csv" id="matrix"></label><button id="removeMatrix" class="secondary">Volver a línea recta</button></details>
+<details><summary>Cargar paradas y distancias</summary><p>La primera fila de datos es la base. Usa punto decimal y hasta 12 destinos. La matriz opcional indica los km desde cada fila hacia cada columna en el mismo orden.</p><div class="bar"><button id="template" class="secondary">Paradas CSV</button><button id="square" class="secondary">Matriz CSV</button></div><label>Paradas<input type="file" accept=".csv" id="list"></label><label>Matriz vial<input type="file" accept=".csv" id="matrix"></label><label>Restaurar datos de ruta JSON<input type="file" accept=".json,application/json" id="restoreRoute"></label><button id="removeMatrix" class="secondary">Volver a línea recta</button></details>
 <form><div class="tall" id="places"></div><button id="add" class="secondary" type="button">＋ Añadir parada</button>
 <label><input type="checkbox" checked id="loop"> Regresar a la base</label>
 <div class="row"><label>Salida<input type="time" id="time" value="08:00" required></label><label>Velocidad km/h<input type="number" id="speed" min="1" max="150" value="24" required></label><label>Min/visita<input type="number" id="wait" min="0" max="360" value="12" required></label></div>
@@ -160,10 +161,10 @@ $("#list").onchange = run(async (e) => {
   form.requestSubmit();
 });
 $("#matrix").onchange = run(async (e) => {
-  matrixKm = undefined;
-  invalidate();
+  const original = JSON.stringify(points());
   const { headers, rows } = await readFile(e.target.files[0], 13);
   const a = points();
+  if (JSON.stringify(a) !== original) throw Error("El manifiesto cambió durante la lectura; importa de nuevo.");
   if (
     headers[0] !== "origen" ||
     a.some((p, i) => p.name !== headers[i + 1] || p.name !== rows[i]?.[0])
@@ -173,6 +174,21 @@ $("#matrix").onchange = run(async (e) => {
   solveRoute({ stops: a, matrixKm: data });
   matrixKm = data;
   form.requestSubmit();
+});
+$("#restoreRoute").onchange = run(async (e) => {
+  try {
+    const {body} = restoreRoute(await readBackendJSON(e.target.files[0]));
+    if (!confirm("¿Reemplazar el manifiesto actual por el archivo JSON?")) return;
+    inputs(body.stops);
+    matrixKm = body.matrixKm;
+    $("#matrix").value = "";
+    $("#list").value = "";
+    $("#loop").checked = body.roundTrip;
+    $("#time").value = body.schedule.departure;
+    $("#speed").value = body.schedule.speedKmh;
+    $("#wait").value = body.schedule.serviceMinutes;
+    form.requestSubmit();
+  } finally { e.target.value = ""; }
 });
 $("#removeMatrix").onclick = () => {
   invalidate(true);
