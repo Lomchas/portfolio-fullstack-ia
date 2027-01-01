@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="description" content="Inventario físico y diferencias">
+<meta name="source-sha256" content="e034afb36668a604dfe2d4d39eff02958a3f72a8f3856c05e5fe33d2f9011db6">
+<title>Conteo · Documentación Daniel Losada</title>
+<link rel="stylesheet" href="../operaciones/styles.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<header class="top"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Centro de documentación</small></span></a>
+<nav aria-label="Navegación principal"><a href="./index.html">Documentación</a><a href="../operaciones/index.html">Casos conectados</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></header>
+<main id="contenido">
+<nav class="breadcrumb" aria-label="Ruta de navegación"><a href="./index.html">Documentación</a> <span aria-hidden="true">/</span> <a href="./index.html#recepción">Recepción</a> <span aria-hidden="true">/</span> <span aria-current="page">Conteo</span></nav>
+<header class="docs-hero project-hero"><p class="eyebrow">Aplicación · GUÍA INDEPENDIENTE</p><h1>Conteo · Inventario físico ciego y ajuste revisable</h1><p>Inventario físico y diferencias.</p><p class="small">Usa datos ficticios y consulta límites, pruebas y requisitos del módulo antes de cualquier uso real.</p><div class="actions"><a class="primary" href="/lab/conteo/index.html">Abrir demostración</a><a class="secondary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/proyectos/conteo.md">Fuente Markdown en GitHub</a></div></header>
+<div class="doc-layout"><aside class="doc-toc" aria-label="Contenido de la guía"><h2>En esta guía</h2><ol><li class="toc-level-2"><a href="#1-problema-empresarial-y-alcance">1. Problema empresarial y alcance</a></li><li class="toc-level-2"><a href="#2-arranque">2. Arranque</a></li><li class="toc-level-2"><a href="#3-recorrido-de-un-corte-30--27">3. Recorrido de un corte (30 → 27)</a></li><li class="toc-level-2"><a href="#4-modelo-t%C3%A9cnico-e-integraci%C3%B3n">4. Modelo técnico e integración</a></li><li class="toc-level-2"><a href="#5-seguridad-y-pruebas">5. Seguridad y pruebas</a></li><li class="toc-level-2"><a href="#6-evoluci%C3%B3n-empresarial">6. Evolución empresarial</a></li></ol></aside>
+<article aria-label="Guía técnica de Conteo" class="doc-article"><p><strong>Tipo:</strong> PWA móvil · <strong>Versión documentada:</strong> suite V6 · <strong>Estado:</strong> demostración funcional con catálogo ficticio.</p>
+<p><a href="https://portfolio-fullstack-ia.vercel.app/lab/conteo/index.html">Demo Conteo</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/tree/main/frontend_projects/01-crm-ventas-ia/public/lab/conteo">Código fuente</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/CASOS.md">Guion integrado</a></p>
+<h2 id="1-problema-empresarial-y-alcance">1. Problema empresarial y alcance</h2>
+<p>El conteo manual en papel hace difícil distinguir una ausencia real de una referencia que todavía no se contó. Ver el saldo esperado antes de contar puede sesgar el resultado. Conteo permite contar por código, ocultar el saldo esperado, corregir cantidades y cerrar un corte con responsable y motivo. Es útil para tiendas y bodegas con cobertura irregular. No ajusta automáticamente un ERP ni reemplaza su contabilidad; las cantidades esperadas continúan hasta cargar un catálogo vigente.</p>
+<p><strong>Actor:</strong> auxiliar de inventario, responsable del cierre. <strong>Entradas:</strong> sede, catálogo de códigos/nombres/saldos, unidades encontradas. <strong>Salidas:</strong> avance, corte CSV, historial local, copia JSON y propuesta de ajuste de diferencias hacia Norte.</p>
+<h2 id="2-arranque">2. Arranque</h2>
+<p>Con Node.js 24 y npm desde raíz del repositorio:</p>
+<pre class="sh"><code>cd frontend_projects/01-crm-ventas-ia
+npm ci
+npm run build
+npm start -- --hostname 127.0.0.1 --port 3000</code></pre>
+<p>Abre <span>http://127.0.0.1:3000/lab/conteo/index.html</span> o la demo HTTPS. Para offline espera la preparación de recursos en línea; la cámara usa BarcodeDetector y requiere permiso y compatibilidad. La alternativa es teclado/lector que escribe el código. No se exige instalar una aplicación de tienda.</p>
+<h2 id="3-recorrido-de-un-corte-30--27">3. Recorrido de un corte (30 → 27)</h2>
+<ol type="1">
+<li>En un perfil de prueba, antes de sumar unidades, abre <strong>Configurar sede e importar catálogo</strong>. Escribe Bodega norte, descarga Plantilla CSV para confirmar formato o crea un archivo UTF-8:</li>
+</ol>
+<pre class="csv"><code>codigo,producto,esperado
+77001,Café de origen,30</code></pre>
+<p>Selecciona archivo y pulsa <strong>Usar catálogo</strong>; acepta la sustitución del catálogo ficticio. El historial de cortes cerrados se conserva. El catálogo tiene 1–500 referencias con código único (máximo 40 caracteres) y esperado entero no negativo (hasta seis dígitos). 2. Deja marcado <strong>Conteo ciego</strong>. Código 77001, Unidades encontradas 27, <strong>Sumar al conteo</strong>. Las cantidades se acumulan; no confundir pendiente con cero: escribir 0 y guardar identifica ausencia. Puedes deshacer la última entrada. 3. Desmarca Conteo ciego para ver esperado 30, real 27 y diferencia −3. Utiliza <strong>Recontar</strong> solo si hay error. <strong>Revisar y cerrar</strong> exige que todas las referencias estén contadas; confirma el responsable «Auditor ficticio» y motivo «30 recibidas, 3 separadas; 27 disponibles». 4. En el historial abre <strong>CSV</strong> del corte para conservar los valores finales y <strong>Propuesta JSON v1 para Norte</strong>. En <a href="norte.html">Norte</a> importa esa propuesta, valida sede/producto exactos y saldo 30, selecciona la fila y confirma. Norte debe mostrar 27 y nuevo registro de ajuste; una segunda importación no vuelve a descontar. El reporte de Conteo permanece cerrado y no cambia los saldos esperados de un corte nuevo. 5. Descarga <strong>Respaldo completo (JSON)</strong>. Comprueba recuperación en perfil de ensayo con Validar y restaurar. Si el archivo pertenece a Campo o contiene eventos inválidos no debe sustituir el historial.</p>
+<p><strong>Criterios de aceptación:</strong> esconder saldos en modo ciego, cada línea aporta una cantidad registrada (incluido cero), diferencia −3, cierre con justificación y propuesta estable; reexportar el cierre genera el mismo sobre, no una orden de ajuste.</p>
+<h2 id="4-modelo-técnico-e-integración">4. Modelo técnico e integración</h2>
+<pre class="text"><code>Catálogo CSV → inventario esperado → suma de eventos (ciego)
+     → revisión/reconteo → cierre con filas y diferencia
+     ├─ historial CSV / respaldo privado IndexedDB
+     └─ inventory-adjustments v1 → Norte (solo propuesta)</code></pre>
+<ul>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/conteo/app.mjs">app.mjs</a> gestiona eventos de catálogo, nueva referencia, entrada de conteo, deshacer y cierre. Registros <code>id,kind,time</code>; catálogo <code>site,items:[[code,product,expected]]</code>; conteo <code>code,qty</code>; cierre <code>site,owner,note,rows:[[code,product,expected,counted,delta]]</code>. El orden temporal reconstruye el saldo contado.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/offline.mjs">offline.mjs</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/conteo/sw.js">sw.js</a> y <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/conteo/manifest.webmanifest">manifest</a> proporcionan persistencia IndexedDB <code>dl-conteo</code> y acceso offline tras precarga. Los recursos y la base son distintos de Campo.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/mobile-backup.mjs">mobile-backup.mjs</a> comprueba formato, IDs únicos, marcas temporales, pertenencia de cierres a sede, consistencia de filas/totales y reconstrucción de eventos. Si falla conserva la base original. Límite del archivo 32 MiB/10.000 registros.</li>
+<li><a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/mobile-handoff.mjs">mobile-handoff.mjs</a> genera sobre <code>schemaVersion:1,kind:"inventory-adjustments",source:"conteo"</code> para corte cerrado. Registro <code>id=closureId+":"+índice,closureId,siteId,sku,product,expected,counted,delta</code>. Solo filas con diferencia; excluye responsable y nota. El ID/fecha de sobre son estables para el cierre. No permite exportar corte activo.</li>
+</ul>
+<h2 id="5-seguridad-y-pruebas">5. Seguridad y pruebas</h2>
+<p>El historial reside en navegador local; los nombres de usuario no autentican ni constituyen firma de auditoría. JSON/CSV no cifrados: guárdalos de forma privada. Una transacción IndexedDB compara la versión del historial leído antes de cualquier escritura; otra pestaña que haya cambiado registros genera error. Revisa y confirma manualmente en la pantalla actualizada. No operes dos dispositivos sobre una misma sede esperando sincronización.</p>
+<p>Desde CRM:</p>
+<pre class="sh"><code>node --test tests/mobile-backup.test.mjs tests/mobile-concurrency.test.mjs tests/mobile-handoff.test.mjs tests/v3-vertical.test.mjs</code></pre>
+<p>La prueba vertical verifica 30→27, ID estable, no mutación del productor, ajuste explícito, conflicto y repetición en Norte. Verificación manual adicional: recuento del fixture inicial 77001=15, 77002=12, 77003=24; al recontar 77001 a 16 la diferencia se elimina. Abre dos pestañas y registra desde A; intenta escribir desde B con historial antiguo; debe recuperar y solicitar revisión. Para restaurar, la UI lee el estado vigente y confirma la cantidad que va a sustituir: solo un cambio concurrente posterior a esa lectura bloquea la transacción. Después prueba offline en teléfono físico; la disponibilidad real Safari/Android y lector no se certifican por tests de contrato. <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/QA_RELEASE.md">QA del release</a>.</p>
+<p><strong>Fallos:</strong> código desconocido → revisar catálogo; no permite sustituirlo → terminar/cerrar conteo primero; empate de marcas temporales o sede inconsistente en copia → no editar ni borrar silenciosamente: conserva original y reconcilia con responsable; cámara no disponible → usa teclado.</p>
+<h2 id="6-evolución-empresarial">6. Evolución empresarial</h2>
+<p>Demuestra PWA móvil, eventos locales, cálculos reconciliables, manejo de errores, privacidad, contratos idempotentes y separación de responsabilidades. Para cliente real: identidad, sincronización/colas, lado servidor de control stock/revisión, lector de código probado, aceptación por sede, backup cifrado y reporte de diferencias conciliado con ERP. Medir duración por SKU, porcentaje de referencias sin contar y diferencias encontradas, antes/después de un piloto real. El piloto empresarial independiente existe, pero no es sincronización de esta aplicación.</p>
+</article></div>
+<section class="info"><h2>Explora más documentación</h2><div class="actions"><a class="primary" href="./index.html">Todos los proyectos</a><a class="secondary" href="./campo.html">Campo</a><a class="secondary" href="./guardia.html">Guardia</a><a class="secondary" href="./norte.html">Norte</a><a class="secondary" href="./abasto.html">Abasto</a><a class="secondary" href="../operaciones/index.html">Casos conectados</a></div></section></main>
+<footer><span>Daniel Losada · Documentación de prototipos técnicos</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="../operaciones/index.html">Guía de casos</a></nav></footer>
+</body>
+</html>

@@ -79,6 +79,13 @@ test(
         await get(`/lab/${slug}/sw.js`);
       }
     }
+    for (const path of ["/lab/documentacion/index.html", "/lab/documentacion/styles.css", "/lab/documentacion/manifest.json"]) {
+      assert.equal((await get(path)).status, 200, path);
+    }
+    const manifest = await (await get("/lab/documentacion/manifest.json")).json();
+    for (const project of manifest) {
+      assert.equal((await get("/lab/documentacion/" + project.slug + ".html")).status, 200, project.slug);
+    }
     for (const id of ["reconix", "ruta"]) {
       const data =
         id === "ruta"

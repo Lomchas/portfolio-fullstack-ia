@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="description" content="Resumen de revisión de cobros">
+<meta name="source-sha256" content="84870a5ede09ced926dbd685089bfab7b3bb41c31eb1cb8297a00813d2901c69">
+<title>Caja · Documentación Daniel Losada</title>
+<link rel="stylesheet" href="../operaciones/styles.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<header class="top"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Centro de documentación</small></span></a>
+<nav aria-label="Navegación principal"><a href="./index.html">Documentación</a><a href="../operaciones/index.html">Casos conectados</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></header>
+<main id="contenido">
+<nav class="breadcrumb" aria-label="Ruta de navegación"><a href="./index.html">Documentación</a> <span aria-hidden="true">/</span> <a href="./index.html#venta">Venta</a> <span aria-hidden="true">/</span> <span aria-current="page">Caja</span></nav>
+<header class="docs-hero project-hero"><p class="eyebrow">Módulo de Reconix · GUÍA INDEPENDIENTE</p><h1>Caja · resumen auditable de revisión comercial</h1><p>Resumen de revisión de cobros.</p><p class="small">Usa datos ficticios y consulta límites, pruebas y requisitos del módulo antes de cualquier uso real.</p><div class="actions"><a class="primary" href="/lab/reconix/index.html">Abrir Reconix (Caja)</a><a class="secondary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/proyectos/caja.md">Fuente Markdown en GitHub</a></div></header>
+<div class="doc-layout"><aside class="doc-toc" aria-label="Contenido de la guía"><h2>En esta guía</h2><ol><li class="toc-level-2"><a href="#1-qu%C3%A9-resuelve">1. Qué resuelve</a></li><li class="toc-level-2"><a href="#2-uso-y-arranque">2. Uso y arranque</a></li><li class="toc-level-2"><a href="#3-caso-reproducible">3. Caso reproducible</a></li><li class="toc-level-2"><a href="#4-arquitectura-y-datos">4. Arquitectura y datos</a></li><li class="toc-level-2"><a href="#5-validar-y-solucionar-problemas">5. Validar y solucionar problemas</a></li><li class="toc-level-2"><a href="#6-pr%C3%B3ximas-mejoras-empresariales">6. Próximas mejoras empresariales</a></li></ol></aside>
+<article aria-label="Guía técnica de Caja" class="doc-article"><p><strong>Guía independiente de un componente embebido · V6.</strong> No es una décima aplicación ni un sistema de caja, nómina o recaudo. <a href="https://portfolio-fullstack-ia.vercel.app/lab/reconix/index.html">Abrir panel dentro de Reconix</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/caja/summary.mjs">Motor</a>.</p>
+<h2 id="1-qué-resuelve">1. Qué resuelve</h2>
+<p>Un gerente necesita entender qué parte de un lote comercial ficticio ya fue revisado y qué cantidad todavía exige investigación, sin abrir extractos y sin divulgar referencias individuales. Caja agrega resultados de Reconix con el contrato exacto de las obligaciones CRM. No muestra efectivo, cuentas bancarias, dinero cobrado, saldo disponible ni utilidad. No sustituye un libro mayor ni un informe tributario. En un piloto, medir el tiempo para preparar el informe y la frecuencia de discrepancias del informe frente al lote, no una cifra inventada de recuperación.</p>
+<h2 id="2-uso-y-arranque">2. Uso y arranque</h2>
+<p>Requiere Node 24 y npm. Desde raíz:</p>
+<pre class="sh"><code>cd frontend_projects/01-crm-ventas-ia
+npm ci
+npm run dev -- --hostname 127.0.0.1</code></pre>
+<p>Abrir <span>http://127.0.0.1:3000/lab/reconix/index.html</span>.</p>
+<ol type="1">
+<li>Seguir <a href="crm.html">CRM</a> para generar obligaciones ficticias y <a href="reconix.html">Reconix</a> para importar el archivo, conservar banco y confirmar el libro. Sin el origen de obligaciones, el resumen de Caja no es un informe comercial válido.</li>
+<li>Revisar candidatos en Reconix. La sección <strong>Caja · Resumen de revisión comercial</strong> recalcula al aceptar o deshacer los cruces. Validar total comercial, confirmado y pendiente de revisión por estado.</li>
+<li>Pulsar <strong>Exportar resumen CSV</strong> cuando los contratos son válidos. El CSV agregado separado por punto y coma no expone IDs/refs/fechas, ni motivo libre o banco. Sus etiquetas dicen explícitamente no es efectivo/no es pago.</li>
+<li>Repetir deshacer un cruce: la suma comercial no cambia, sólo se traslada el importe entre categorías. Un lote/revisión incongruente no debería devolver un total ficticio ni permitir exportar.</li>
+</ol>
+<h2 id="3-caso-reproducible">3. Caso reproducible</h2>
+<p>Fixture automático del recorrido V4: | Obligación (ficticia) | Importe COP | Resultado | |---|---:|---| | A | 119.000 | exacta automática | | B | 238.000 | ambigua, confirmada manualmente | | C | 357.000 | misma referencia, importe distinto, revisión parcial | | D | 476.000 | pendiente | | Total | 1.190.000 | 4 obligaciones |</p>
+<p>Tras resolver B: revisión confirmada = 119.000 + 238.000 = 357.000; sin revisión confirmada = 357.000 + 476.000 = 833.000. Conservación: 1.190.000 = 357.000 + 833.000. Antes de confirmar B, la revisión confirmada era 119.000. Un banco duplicado ocupado por B no vuelve a sumar la obligación. Para replicar las cifras exactas mediante código, desde CRM ejecutar <code>node --test tests/v4-vertical.test.mjs</code>. Estas son aserciones sobre datos sintéticos, no KPI financiero.</p>
+<h2 id="4-arquitectura-y-datos">4. Arquitectura y datos</h2>
+<p><code>summarizeCollections(receivablesEnvelope, reviewEnvelope=null)</code> es una función pura de <code>public/lab/caja/summary.mjs</code>, no un almacén. Valida con <code>public/lab/ops-envelope.mjs</code> schemaVersion 1 y los tipos/source correctos, ID/ref/amount exactos, razón permitida, suma segura en enteros y moneda COP. Registros sin resultado quedan unreviewed. Estados: confirmed-auto, confirmed-manual, pending, ambiguous, occupied, partial-review, unreviewed. Cada uno tiene count y amount; sólo los dos primeros suman confirmado. Devuelve commercialSnapshotId, reviewSnapshotId, groups con count, commercialAmount, reviewedCount, confirmedReviewAmount, pendingReviewAmount y byStatus. No transforma moneda. <code>collectionSummaryCSV</code> emite UTF-8 con BOM, comillas y protección básica de fórmulas en celdas de texto.</p>
+<p>El componente se alimenta desde <code>public/lab/reconix/app.mjs</code> y <code>public/lab/reconix/receivables.mjs</code>, no hace llamadas bancarias o persistencia central. Los archivos versionados no llevan firma. No conservar información real ni considerar una revisión local autenticada.</p>
+<h2 id="5-validar-y-solucionar-problemas">5. Validar y solucionar problemas</h2>
+<pre class="sh"><code># Desde frontend_projects/01-crm-ventas-ia
+node --test tests/collection-summary.test.mjs tests/receivables.test.mjs tests/v4-vertical.test.mjs</code></pre>
+<p>La prueba integra evidencia real del motor Reconix, rechaza revisiones sin obligación idéntica, estados inválidos, importes y divisas inconsistentes, comprueba suma/CSV y privacidad. El test CLI requiere permiso normal para crear un directorio temporal. Si el panel no presenta totales, revisar importación CRM y estado de revisión, no inventar un cero; exportar respaldo antes de reemplazar el libro. Si la hoja de cálculo interpreta mal CSV, importar con UTF-8 y separador ; sin cambiar valores. Si faltan datos, reabrir el archivo original y validar IDs en lugar de editar un total manualmente.</p>
+<h2 id="6-próximas-mejoras-empresariales">6. Próximas mejoras empresariales</h2>
+<p>Integrar a un sistema con roles, registro de auditoría autenticado y snapshots firmados; usar moneda y periodos acordados, controles de conciliación de sumas y definiciones fiscales con contabilidad. Diseñar indicadores de antigüedad y trazabilidad de resolución tras validación. No añadir indicadores de recaudo sin fuente de datos aprobada ni aceptar PII en el CSV agregado.</p>
+<p><strong>Capacidades demostradas:</strong> diseño de informes conservativos, funciones puras, contratos de snapshots, exportación CSV, validación cruzada, separación del dato individual y agregado.</p>
+</article></div>
+<section class="info"><h2>Explora más documentación</h2><div class="actions"><a class="primary" href="./index.html">Todos los proyectos</a><a class="secondary" href="./crm.html">CRM</a><a class="secondary" href="./reconix.html">Reconix</a><a class="secondary" href="../operaciones/index.html">Casos conectados</a></div></section></main>
+<footer><span>Daniel Losada · Documentación de prototipos técnicos</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="../operaciones/index.html">Guía de casos</a></nav></footer>
+</body>
+</html>

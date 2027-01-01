@@ -162,3 +162,21 @@ PASS / FAIL / BLOCKED / NE:
 Evidencia (ruta local o log sanitizado):
 Severidad y seguimiento:
 ```
+## Evidencia de aceptación V7 — 31 de diciembre de 2026
+
+Esta sección registra resultados posteriores al plan histórico de arriba, sin convertir casos no ejecutados en aprobados. Candidato probado: commit local `30376e5648f22befb278393d883f1e9914d057e7`, equivalente al remoto `59582c0de9f1e96fa30edae96a709e0949f6d5ec`, árbol `a045fb1bac295524a1b4d227ed33b3589d8b3024`. El registro de evidencia no modifica el código, los artefactos HTML ni sus fuentes.
+
+- Gate local: 17/17 etapas y 204 pruebas aprobadas; cuatro auditorías npm sin avisos reportados. Doce páginas de documentación (índice y once guías), 36 renderizados en Chromium (1366, 390 y 320 px), 33 enlaces a secciones y seis navegaciones de índice; sin desbordamiento horizontal, errores JS ni solicitudes externas.
+- La aceptación adicional del 31/12 ejecutó tres recorridos completos mediante interfaces reales en Chromium local, con contextos nuevos y archivos sintéticos generados por los propios módulos. Se repitieron los tres a 390 px.
+
+| Recorrido | Resultado observado | Controles de integridad |
+|---|---|---|
+| Campo → Guardia; Conteo → Norte → Abasto | Una incidencia, stock 30→27 sólo al confirmar, faltante 3. Presupuesto COP 200, empaque 2: propuesta de 2 unidades, brecha 1. | Reimportaciones y conflictos rechazados, actualización de antigüedad explícita, recuperación exacta de sesión. No se realizó compra. |
+| CRM → Reconix/Caja | Cuatro obligaciones ficticias por COP 1.190.000; 119.000 de cruce automático y 238.000 de revisión humana, total revisado 357.000 y pendiente 833.000. | Cancelar vista previa conserva datos, candidato ocupado bloqueado, parcial continúa en revisión, conflicto no modifica el lote y restauración válida. No acredita pago. |
+| CRM → Órbita → Ruta | Tres órdenes, siete bultos y nueve tareas. Se resolvió conflicto; división manual 5+2, recorridos 30 km y 16 km, retornos 09:57 y 12:29. | Capacidad y ventanas respetadas; duplicado no muta y respaldo JSON recuperado en otro contexto. No se despachó mercancía real. |
+
+Campo y Conteo iniciaron con service worker activo y red desactivada emulada, en escritorio y a 390 px. Respaldo validado (una inspección y tres registros de Conteo), ID duplicado rechazado y restauración preservada. Para el piloto empresarial **local** se comprobó HTTP con SQLite temporal: propuesta pendiente recuperada desde respaldo, tres replays idénticos, aprobación por supervisor diferente de operador, stock 30→27, reinicio y replays conservados, consultas cruzadas entre tenant/sede rechazadas y auditoría mantenida. QA independiente reejecutó 11/11 pruebas de contratos y flujos.
+
+Evidencia de origen: [QA de documentación en PR #21](https://github.com/Lomchas/portfolio-fullstack-ia/pull/21#issuecomment-8241755414), [acta del consejo de producto](https://github.com/Lomchas/portfolio-fullstack-ia/issues/18#issuecomment-8257813198) y [registro de release](https://github.com/Lomchas/portfolio-fullstack-ia/issues/20#issuecomment-8257816478).
+
+Límites: datos ficticios, sin iPhone real, sin instalación PWA física, sin certificación de seguridad o SLA, sin aceptación de cliente ni producción V7 verificada aún. La accesibilidad mediante teclado/lector de pantalla y el smoke público del candidato siguen pendientes de evidencia específica. Mantener la versión anterior estable hasta verificar el preview y el destino de producción.

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="description" content="Optimización de recorridos y capacidad">
+<meta name="source-sha256" content="84654d2679fcbb459fb0e35714c2646947213f96b4fee68aeadfbb508571c57e">
+<title>Ruta · Documentación Daniel Losada</title>
+<link rel="stylesheet" href="../operaciones/styles.css"><link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<a href="#contenido" class="skip">Saltar al contenido</a>
+<header class="top"><a class="brand" href="./index.html"><span class="mark" aria-hidden="true">DL</span><span>Portafolio · Daniel Losada<small>Centro de documentación</small></span></a>
+<nav aria-label="Navegación principal"><a href="./index.html">Documentación</a><a href="../operaciones/index.html">Casos conectados</a><a href="https://portfolio-daniellosada.vercel.app/web-portfolio">Portafolio</a></nav></header>
+<main id="contenido">
+<nav class="breadcrumb" aria-label="Ruta de navegación"><a href="./index.html">Documentación</a> <span aria-hidden="true">/</span> <a href="./index.html#despacho">Despacho</a> <span aria-hidden="true">/</span> <span aria-current="page">Ruta</span></nav>
+<header class="docs-hero project-hero"><p class="eyebrow">Aplicación · GUÍA INDEPENDIENTE</p><h1>Ruta · planificación exacta de recorrido y entregas</h1><p>Optimización de recorridos y capacidad.</p><p class="small">Usa datos ficticios y consulta límites, pruebas y requisitos del módulo antes de cualquier uso real.</p><div class="actions"><a class="primary" href="/lab/ruta/index.html">Abrir demostración</a><a class="secondary" href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/docs/proyectos/ruta.md">Fuente Markdown en GitHub</a></div></header>
+<div class="doc-layout"><aside class="doc-toc" aria-label="Contenido de la guía"><h2>En esta guía</h2><ol><li class="toc-level-2"><a href="#1-problema">1. Problema</a></li><li class="toc-level-2"><a href="#2-arquitectura-y-algoritmos">2. Arquitectura y algoritmos</a></li><li class="toc-level-2"><a href="#3-arranque-y-uso-general">3. Arranque y uso general</a></li><li class="toc-level-2"><a href="#4-viaje-con-restricciones-desde-%C3%B3rbita">4. Viaje con restricciones desde Órbita</a></li><li class="toc-level-2"><a href="#5-api-y-datos">5. API y datos</a></li><li class="toc-level-2"><a href="#6-pruebas-soluci%C3%B3n-de-fallos-siguiente-nivel">6. Pruebas, solución de fallos, siguiente nivel</a></li></ol></aside>
+<article aria-label="Guía técnica de Ruta" class="doc-article"><p><strong>Guía independiente · V6 · laboratorio de rutas sintéticas.</strong> <a href="https://portfolio-fullstack-ia.vercel.app/lab/ruta/index.html">Abrir Ruta</a> · <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/backend_projects/README.md">Contrato HTTP</a>.</p>
+<h2 id="1-problema">1. Problema</h2>
+<p>Para una empresa de reparto, elegir paradas en un orden factible exige considerar distancias, tiempos, capacidad y ventanas de atención. Ruta permite comparar recorridos sobre una matriz aportada, detectar pedidos incompatibles y preparar hoja de ruta. No navega, no geolocaliza conductores, no calcula tráfico ni envía vehículos. Su objetivo es la distancia de la matriz de entrada, no tiempo real o costo total de la flota. Indicadores para un piloto: distancia definida versus alternativa, restricciones incumplidas y tiempo de planificación humana con datos autorizados.</p>
+<h2 id="2-arquitectura-y-algoritmos">2. Arquitectura y algoritmos</h2>
+<p><code>public/lab/ruta/engine.mjs</code>: Held–Karp exacto para hasta 12 destinos en modo libre, matriz dirigida o distancias geodésicas; origen es primera fila, circuito o final libre. Complejidad O(n²2ⁿ) tiempo/O(n2ⁿ) memoria. Con horario opcional, genera itinerario de minutos absolutos desde medianoche del primer día, usando distancias no redondeadas antes del redondeo de cada tramo; servicio en destinos, no al regreso a base.</p>
+<p><code>constrained.mjs</code>: DFS exacto acotado a nueve destinos con ventanas y capacidad de un solo vehículo/viaje. Poda por costo no negativo y ventanas; <code>ceil</code> de minutos de viaje, espera si llega temprano y servicio debe terminar dentro de ventana inclusiva. Minimiza distancia entre recorridos factibles, desempata por hora final y luego IDs. No hay división automática, múltiples vehículos ni recargas. <code>dispatch.mjs</code> prepara manifiesto desde Órbita. Interfaz en <code>app.mjs</code>, adaptador HTTP en <code>lib/services/ruta.mjs</code>; el cálculo local usa los mismos motores que POST. Las entradas viven en memoria y se pueden exportar/restaurar con JSON; no hay base central.</p>
+<h2 id="3-arranque-y-uso-general">3. Arranque y uso general</h2>
+<p>Desde raíz:</p>
+<pre class="sh"><code>cd frontend_projects/01-crm-ventas-ia
+npm ci
+npm run dev -- --hostname 127.0.0.1</code></pre>
+<p>Abrir <span>http://127.0.0.1:3000/lab/ruta/index.html</span>.</p>
+<ol type="1">
+<li><strong>Ejemplo</strong> o importar <strong>Paradas CSV</strong> con nombre, latitud y longitud; primera fila base. Usar ubicaciones ficticias. <strong>Matriz CSV</strong> permite distancias dirigidas con diagonal 0 y mismo orden que paradas. Ejemplo base→A 8 km, A→base 10 km: recorrido retorno 18 km, sin retorno 8 km.</li>
+<li>Establecer <strong>Salida</strong>, <strong>Velocidad km/h</strong>, <strong>Min/visita</strong> y retorno/final libre; pulsar <strong>Planificar recorrido →</strong>. Revisar orden, recorrido, tiempos, servicio sólo en destinos y cambio de día si corresponde.</li>
+<li><strong>Volver a línea recta</strong> descarta matriz personalizada; la aproximación geodésica no es itinerario urbano. <strong>Hoja CSV</strong>, <strong>Datos API</strong> e <strong>Imprimir</strong> exportan; <strong>Restaurar datos de ruta JSON</strong> valida antes de sustituir y reproduce cálculo. No usa mapa de tráfico.</li>
+</ol>
+<h2 id="4-viaje-con-restricciones-desde-órbita">4. Viaje con restricciones desde Órbita</h2>
+<ol type="1">
+<li>En <a href="orbita.html">Órbita</a>, exportar órdenes listas (datos sintéticos), en Ruta <strong>Importar despacho de Órbita JSON</strong>, revisar/conservar base y <strong>Confirmar manifiesto</strong>. El reemplazo invalida matriz previa: vuelve a cargar la matriz de cada paquete en el orden correcto.</li>
+<li>Manifiesto v1 dispatch-ready/orbita, 1–9 entregas mismas fecha 2000–2099; id, workOrderId, stopId, etiqueta Demo parada CODE, lat/lon, date, ventanas Medellín HH:mm, servicio 0–720 minutos dentro de ventana, units 1–1.000.000. Etiquetas únicas ignorando mayúsculas, IDs válidos.</li>
+<li>Configurar <strong>Capacidad del vehículo (unidades)</strong> (entero 1–9.000.000), hora de salida, velocidad y regreso opcional con hora límite. Probar las tres entregas de fixture V5 A=2 B=3 C=2, capacidad 5: siete supera capacidad y se rechaza sin itinerario parcial.</li>
+<li>Elegir dos paquetes manualmente en Órbita: A+B (5) y C (2), misma fecha 2027-01-08. Para A+B, usar matriz en orden base/A/B; para C, base/C:</li>
+</ol>
+<pre class="text"><code>A+B: [[0,10,12],[15,0,8],[12,20,0]]
+C: [[0,7],[9,0]]</code></pre>
+<p>Con velocidad 60 km/h, salidas 08:50 y 11:40 respectivamente, retorno a base, ventanas A 09:00–10:00 servicio 10 min, B 09:30–11:00 servicio 15, C 12:00–13:00 servicio 20, fixture espera A+B a 30 km (09:57 retorno), C a 16 km (12:29 retorno). Verificar entrega de 7 unidades exactamente una vez y que atención termina dentro de ventana; espera B 12 min, C 13 min. Estas distancias y tiempos son sintéticos, no tráfico ni KPI.</p>
+<ol start="5" type="1">
+<li>Sólo un plan factible permite <strong>Hoja CSV</strong> y <strong>Datos API</strong>. Si la ventana o capacidad falla, ajustar selección/datos con revisión humana; no quitar restricciones para simular éxito.</li>
+</ol>
+<h2 id="5-api-y-datos">5. API y datos</h2>
+<p>GET <code>/api/v1/ruta</code> metadatos, POST JSON hasta 192 KiB. Ejemplo local de modo restringido:</p>
+<pre class="sh"><code>curl -s http://127.0.0.1:3000/api/v1/ruta -H &#39;Content-Type: application/json&#39; -d &#39;{&quot;stops&quot;:[{&quot;name&quot;:&quot;Demo base&quot;,&quot;lat&quot;:6.25,&quot;lon&quot;:-75.6},{&quot;id&quot;:&quot;stop:q1&quot;,&quot;name&quot;:&quot;Demo entrega&quot;,&quot;lat&quot;:6.2,&quot;lon&quot;:-75.5,&quot;windowStart&quot;:&quot;08:00&quot;,&quot;windowEnd&quot;:&quot;10:00&quot;,&quot;serviceMinutes&quot;:20,&quot;units&quot;:3}],&quot;matrixKm&quot;:[[0,8],[10,0]],&quot;roundTrip&quot;:true,&quot;schedule&quot;:{&quot;departure&quot;:&quot;08:00&quot;,&quot;speedKmh&quot;:30,&quot;serviceMinutes&quot;:0},&quot;constraints&quot;:{&quot;date&quot;:&quot;2026-12-31&quot;,&quot;vehicleCapacity&quot;:5,&quot;returnDeadline&quot;:&quot;11:00&quot;}}&#39;</code></pre>
+<p>Esperar feasible:true y optimalKm 18; respuesta con path, legs, itinerary, requiredUnits y vehicleCapacity. Cuando constraints válidas pero inviables, HTTP 200 feasible:false con reason capacity/windows, sin path parcial. Formato inválido 400, 413 tamaño, 415 MIME y 422 esquema; sin constraints se conserva contrato Held–Karp. Sin <code>schedule</code> no se incorpora itinerario al modo libre. Las distancias no negativas deben corresponder a cada ID en matriz; los registros son entradas de simulación, no ubicaciones de clientes reales.</p>
+<p>Fuentes: <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/ruta/engine.mjs">Held–Karp</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/ruta/constrained.mjs">DFS restringido</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/public/lab/ruta/dispatch.mjs">manifiesto</a>, <a href="https://github.com/Lomchas/portfolio-fullstack-ia/blob/main/frontend_projects/01-crm-ventas-ia/lib/services/ruta.mjs">HTTP</a>.</p>
+<h2 id="6-pruebas-solución-de-fallos-siguiente-nivel">6. Pruebas, solución de fallos, siguiente nivel</h2>
+<pre class="sh"><code># Desde frontend_projects/01-crm-ventas-ia
+node --test tests/backend-contract.test.mjs tests/backend-session.test.mjs tests/ruta-constrained.test.mjs tests/v5-vertical.test.mjs</code></pre>
+<p>Cubre matrices asimétricas, tiempos y medianoche, capacidad, ventana inclusiva, desempate, retorno, límites 9/12, JSON inválido y comparación con oráculo independiente por permutaciones. Al correr servidor, ejecutar smoke HTTP <code>DEMO_ORIGIN=http://127.0.0.1:3000 node --test tests/smoke.mjs</code>. Repetir el flujo manual y comprobar restauración en otro perfil. Si matriz inválida, conservar último escenario, volver a descargar plantilla después de importar nuevas paradas. Si manifiesto no es factible, revisar hora, servicio y capacidad, y dividir manualmente si autorizado. Una ruta no confirma despacho ni entrega.</p>
+<p>Próximos pasos: motor VRP multi-vehículo, matriz validada con proveedor autorizado y costos reales, políticas de privacidad de geodatos, disponibilidad/turnos, control de autorización, monitorización y validación con despachos reales. No extrapolar complejidad exponencial de la demo a flota grande.</p>
+<p><strong>Capacidades demostradas:</strong> programación dinámica, búsqueda exacta/pruning, validación con oráculo, contratos HTTP/versionados, modelado de restricciones y UX de escenarios inviables.</p>
+</article></div>
+<section class="info"><h2>Explora más documentación</h2><div class="actions"><a class="primary" href="./index.html">Todos los proyectos</a><a class="secondary" href="./orbita.html">Órbita</a><a class="secondary" href="../operaciones/index.html">Casos conectados</a></div></section></main>
+<footer><span>Daniel Losada · Documentación de prototipos técnicos</span><nav aria-label="Recursos"><a href="https://github.com/Lomchas/portfolio-fullstack-ia">Código fuente</a><a href="../operaciones/index.html">Guía de casos</a></nav></footer>
+</body>
+</html>

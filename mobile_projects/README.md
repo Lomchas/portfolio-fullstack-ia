@@ -10,11 +10,17 @@ Las actualizaciones del service worker instaladas quedan pendientes hasta que ci
 
 ## Campo
 
+[Guía independiente de Campo: instalación, recorrido, contrato y pruebas](../docs/proyectos/campo.md)
+
+
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/campo/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/campo)
 
 Inspecciones de recepción con evidencia. Marca un hallazgo y verifica que se exijan observación, acción y responsable. Guarda una fotografía de prueba. Pasa los pendientes a Guardia por CSV (compatibilidad) o **JSON v1 para Guardia**. El JSON versionado sólo incluye ID de hallazgo abierto, tipo calidad, prioridad, minutos de antigüedad a la fecha de extracción y equipo Calidad. No incluye fotos, sede, lote, observaciones, nombres, acciones ni contenido privado. El archivo se genera con el estado local al exportar y se descarga explícitamente; Guardia debe revisar/importar y no sincroniza automáticamente. Registra en Campo la evidencia del cierre.
 
 ## Conteo
+
+[Guía independiente de Conteo: instalación, corte, integración y pruebas](../docs/proyectos/conteo.md)
+
 
 [Demo](https://portfolio-fullstack-ia.vercel.app/lab/conteo/index.html) · [Código](../frontend_projects/01-crm-ventas-ia/public/lab/conteo)
 
